@@ -46,6 +46,7 @@ export function shapeProfile(row, today) {
 const shapeEntry = (e) => ({
   id: e.id,
   ...(e.food_id && { food_id: e.food_id }),
+  entry_version: e.entry_version,
   name: e.name, protein_g: round(e.protein_g), calories: Math.round(Number(e.calories) || 0),
   grams: e.grams == null ? null : round(e.grams), source: e.source,
 });

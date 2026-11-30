@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert/strict";
 import { registerManagementTools, schemas } from "./management.ts";
 import { createMcpHandler, McpServer } from "npm:@modelcontextprotocol/server@2.3.1";
 const id = "11111111-1111-4111-8111-111111111111";
@@ -51,6 +52,18 @@ Deno.test("MCP transport advertises all management tools and dispatches bounded 
     const list = await request("tools/list", {});
     assert(list.tools.find((t: any) => t.name === "create_food")?.annotations.destructiveHint === false);
     assert(list.tools.find((t: any) => t.name === "update_workout_session").annotations.destructiveHint === true);
+    for (const [name, payload, destructive] of [
+      ["add_completed_workout_exercise", { session_id: id, exercise_id: id, expected_revision: 4,
+        sets: [{ kind: "work", reps: 10, load_kg: null }, { kind: "work", reps: 10, load_kg: null }] }, false],
+      ["delete_food_entry", { entry_id: id, entry_version: "a".repeat(64), confirmed: true }, true],
+    ] as const) {
+      const advertised = list.tools.find((t: any) => t.name === name);
+      if (!advertised) throw new Error(`Missing advertised tool ${name}`);
+      assert(advertised.annotations.destructiveHint === destructive);
+      assert(advertised.annotations.idempotentHint === true);
+      await request("tools/call", { name, arguments: { request_id: id, ...payload } });
+      deepStrictEqual(calls.pop(), { name: "connector_write", args: { p_request_id: id, p_action: name, p_payload: payload } });
+    }
     await request("tools/call", { name: "get_connector_capabilities", arguments: {} });
     assert(JSON.stringify(calls[0]) === JSON.stringify({ name: "connector_read", args: { p_action: "capabilities", p_payload: {} } }));
     await request("tools/call", { name: "set_workout_session_status", arguments: { request_id: id, session_id: id, expected_revision: 3, status: "cancelled" } });
@@ -59,4 +72,24 @@ Deno.test("MCP transport advertises all management tools and dispatches bounded 
     const { request_id, ...payload } = food;
     assert(JSON.stringify(calls[2]) === JSON.stringify({ name: "connector_write", args: { p_request_id: request_id, p_action: "create_food", p_payload: payload } }));
   } finally { await handler.close(); }
+});
+
+Deno.test("journal deletion requires an unmodified version and explicit boolean confirmation", () => {
+  const deletion = {request_id: id, entry_id: id, entry_version: "a".repeat(64), confirmed: true};
+  assert(schemas.delete_food_entry.safeParse(deletion).success);
+  for (const patch of [{confirmed: undefined}, {confirmed: false}, {confirmed: "true"}, {entry_version: undefined},
+    {entry_version: "b".repeat(63)}, {food_id: id}, {entry_ids: [id]}]) {
+    assert(!schemas.delete_food_entry.safeParse({...deletion,...patch}).success);
+  }
+});
+
+Deno.test("historical workout additions accept 1–50 actual sets and require a session revision", () => {
+  const set = {kind: "work", reps: 10, load_kg: null};
+  const addition = {request_id: id, session_id: id, expected_revision: 4, exercise_id: id, sets: [set]};
+  assert(schemas.add_completed_workout_exercise.safeParse(addition).success);
+  assert(schemas.add_completed_workout_exercise.safeParse({...addition, sets: Array(50).fill(set)}).success);
+  for (const patch of [{expected_revision: undefined}, {sets: []}, {sets: Array(51).fill(set)},
+    {sets: [{...set, reps: 0}]}, {sets: [{...set, load_kg: -1}]}, {performed_on: "2026-11-29"}]) {
+    assert(!schemas.add_completed_workout_exercise.safeParse({...addition,...patch}).success);
+  }
 });

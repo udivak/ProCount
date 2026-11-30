@@ -144,3 +144,17 @@ test("detailed food rows reach the same goal as exact SQL totals at the decimal 
   assert.equal(details.days[0].protein_goal_met, true);
   assert.equal(details.summary.days_protein_goal_met, 1);
 });
+
+test("detailed nutrition preserves the exact entry version and unknown grams for deletion review", () => {
+  const date = "2026-11-30";
+  const version = "ab".repeat(32);
+  const profile = shapeProfile(null, date);
+  const [day] = shapeNutrition([
+    { id: "entry-id", food_id: "catalog-id", eaten_on: date, meal_type: "lunch", name: "עוף",
+      protein_g: 68.24, calories: 363.1, grams: null, source: "saved", entry_version: version },
+  ], profile, [date], true, 0).days;
+  assert.deepEqual(day.meals[0].entries[0], {
+    id: "entry-id", food_id: "catalog-id", name: "עוף", protein_g: 68.2, calories: 363,
+    grams: null, source: "saved", entry_version: version,
+  });
+});

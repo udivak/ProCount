@@ -62,7 +62,7 @@ screen or Settings. Existing authorized connectors appear in Settings through th
 permissions. Retry with the SAME request_id and payload; changed payloads conflict.
 A meal/workout is all-or-nothing. Free-text nutrition is total per item; saved foods
 use catalog values times quantity. Workout logging uses an existing template;
-unreported exercises are skipped. Workout plan/catalog edits require a separate `workout_catalog` grant; corrections and reversible cancellation require `workout_edit`. Food catalog edits, profile edits and permanent deletion remain unavailable.
+unreported exercises are skipped. Workout plan/catalog edits require a separate `workout_catalog` grant; corrections, appending exercises to completed strength sessions, and reversible cancellation require `workout_edit`. Deleting a food journal row requires `meals` and explicit confirmation.
 
 `private.connector_requests` is a private, default-deny audit/deduplication table.
 Its RLS-with-no-policy advisor notice is intentional: only the bounded private
@@ -251,6 +251,29 @@ never apply the migration to production merely to preview the frontend.
 After release approval: apply the migration, deploy the compatible MCP function
 with `--use-api --no-verify-jwt`, then release the frontend. Roll back the frontend
 first; retain schema and request audit. Older strength clients remain compatible.
+
+## Historical workout and journal repairs
+
+`add_completed_workout_exercise` uses `workout_edit`, the revision from
+`get_workout_session`, an active catalog exercise ID, and 1–50 actual sets.
+It appends a completed occurrence and leaves the session date, completion
+timestamp, and template intact. If the exercise is already in the session,
+use `update_workout_session` on the existing occurrence.
+
+`delete_food_entry` uses `meals`. Read `get_nutrition` with `include_entries: true`,
+show the chosen row's date, meal, name, grams (or state that grams are unknown),
+calories, protein and journal ID, and obtain explicit approval before sending
+`confirmed: true` with the returned `entry_version`. A version conflict requires
+a fresh read and approval. Only that food journal row is removed. Both actions
+support identical retries and `get_write_result` with the original request ID.
+
+Run `supabase/tests/connector_repairs.sql` on an isolated database. The HTTP
+concurrency check (`node supabase/tests/connector_repairs_http.mjs`) uses a
+disposable local Supabase stack with MCP serving and dynamic OAuth registration
+enabled. Set `PROCOUNT_TEST_DB_URL`, `PROCOUNT_TEST_API_URL`,
+`PROCOUNT_TEST_ANON_KEY` and `PROCOUNT_TEST_SERVICE_ROLE_KEY` to its local values.
+It seeds a synthetic account and verifies overlapping requests and readback
+through OAuth.
 
 ## Nutrition chat request format
 

@@ -28,7 +28,7 @@ const loadProfile = async (supabase: any, today = todayIn()) => shapeProfile(
 );
 
 function buildServer(supabase: any) {
-  const server = new McpServer({ name: "procount", version: "1.4.0" });
+  const server = new McpServer({ name: "procount", version: "1.5.0" });
   const tool = (name: string, description: string, inputSchema: any, run: (args: any) => Promise<unknown>, annotations = READ_ONLY) =>
     server.registerTool(name, { description, inputSchema, annotations }, async (args: any) => {
       try {
@@ -44,7 +44,7 @@ function buildServer(supabase: any) {
     () => loadProfile(supabase));
 
   tool("get_nutrition",
-    "Daily protein (g), calories (kcal) and water (ml) for a date range, with a summary (protein and water average across the full range, calories average across food days, days the protein goal was met, protein streak ending at `to`, or yesterday when `to` is today and still below goal). Goal comparisons use the CURRENT goal; past goals are not stored. include_entries adds per-meal food entries (max 31 days).",
+    "Daily protein (g), calories (kcal) and water (ml) for a date range, with a summary (protein and water average across the full range, calories average across food days, days the protein goal was met, protein streak ending at `to`, or yesterday when `to` is today and still below goal). Goal comparisons use the CURRENT goal; past goals are not stored. include_entries adds per-meal food entries (max 31 days), including each journal entry's ID and entry_version for deletion review.",
     z.object({
       from: date, to: date,
       include_entries: z.boolean().default(false).describe("Include each day's food entries grouped by meal"),
@@ -57,7 +57,7 @@ function buildServer(supabase: any) {
         one(supabase.rpc("analytics_protein_streak", { p_to: to, p_today: today }, { get: true })),
         include_entries
           ? readAll(() => supabase.from("entries")
-            .select("id, food_id, eaten_on, name, protein_g, calories, grams, source, meal_type, entry_kind, water_ml, created_at")
+            .select("id, food_id, eaten_on, name, protein_g, calories, grams, source, meal_type, entry_kind, water_ml, created_at, entry_version")
             .gte("eaten_on", from).lte("eaten_on", to))
           : one(supabase.rpc("analytics_nutrition_days", { p_from: from, p_to: to }, { get: true }).order("date")),
       ]);
