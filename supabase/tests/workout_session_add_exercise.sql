@@ -71,6 +71,9 @@ begin
     raise exception 'session set or template isolation failed';
   end if;
 
+  perform public.set_workout_exercise_status(v_new_item, 'skipped', (select revision from public.workout_session_exercises where id = v_new_item));
+  perform public.set_workout_exercise_status(v_new_item, 'pending', (select revision from public.workout_session_exercises where id = v_new_item));
+  if (select status from public.workout_session_exercises where id = v_new_item) <> 'pending' then raise exception 'could not resume skipped exercise'; end if;
   perform public.save_workout_set(gen_random_uuid(), v_new_item, 1, 'work', 10, 8, null, 0);
   if (select recorded from public.workout_history_counts(array[v_session])) is distinct from 2 then raise exception 'history omitted extra set'; end if;
   perform set_config('request.jwt.claims','{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}',true);

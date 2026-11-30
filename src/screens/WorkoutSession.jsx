@@ -211,7 +211,7 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
       {session.status !== "cancelled" && <div style={{display:"flex", gap:8, marginTop:10}}>
         {item.status !== "skipped" && <button disabled={pendingSets > 0} style={quiet} onClick={() => select({ exerciseId: item.id, position: Math.max(item.target_sets.length, ...currentSets.map(set => set.position + 1), ...drafts().filter(d => d.exerciseId === item.id).map(d => d.position + 1)) })}>+ הוסף סט</button>}
         <button disabled={busy || pendingSets > 0} style={quiet} onClick={async () => {
-          const status = item.status === "skipped" ? "pending" : "skipped";
+          const status = item.status !== "skipped" ? "skipped" : session.status === "in_progress" ? "pending" : "completed";
           const result = await run(() => data.setExerciseStatus(item, status), "עודכן");
           if (result && !result.error) select(workoutFocus(exercises.map(e => e.id === item.id ? {...e, status} : e), sets, drafts()));
         }}>{item.status === "skipped" ? "בטל דילוג" : "דלג על התרגיל"}</button>
