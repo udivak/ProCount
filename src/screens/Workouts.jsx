@@ -95,6 +95,21 @@ export default function Workouts({ data, onConfirm }) {
     }
   };
 
+  const closeEditor = event => {
+    if (event.key === "Escape" && !busy && !document.querySelector('[role="alertdialog"]')) {
+      setExerciseEditor(null);
+      setTemplateEditor(null);
+    }
+  };
+  const editorOpen = !!(exerciseEditor || templateEditor);
+  useEffect(() => {
+    if (!editorOpen) return;
+    const opener = document.activeElement;
+    const dialog = document.querySelector("[data-workout-editor]");
+    dialog?.querySelector("input, select, button")?.focus();
+    return () => opener?.focus();
+  }, [editorOpen]);
+
   const selected = strengthTemplates.find((item) => item.id === templateId) || strengthTemplates[0];
   const selectedItems = data.items.filter((item) => item.template_id === selected?.id).sort((a, b) => a.position - b.position);
   useEffect(() => {
@@ -106,7 +121,7 @@ export default function Workouts({ data, onConfirm }) {
   const start = async () => {
     if (!selected) return;
     if (!date || date > todayLocal()) { setMessage("בחר תאריך תקין שאינו בעתיד."); return; }
-    if (data.open) { const result = await data.loadSession(data.open.id); if (!result.error) setView("session"); return; }
+    if (data.open) return openSession(data.open.id);
     const id = pendingSessionId.current || crypto.randomUUID();
     pendingSessionId.current = id;
     const result = await run(() => data.startSession(selected.id, id, date, date !== todayLocal()), "האימון נפתח");
@@ -156,25 +171,24 @@ export default function Workouts({ data, onConfirm }) {
     {data.loading && <div role="status" style={muted}>טוען אימונים…</div>}
 
     {view === "plan" && !data.error && <>
-      {data.open && <button style={button} onClick={() => openSession(data.open.id)}>המשך אימון · {data.open.template_name}</button>}
+      {data.open && <button disabled={busy} style={button} onClick={() => openSession(data.open.id)}>המשך אימון · {data.open.template_name}
+        {data.detail?.session.id === data.open.id && <span> · {data.detail.sets.length} סטים נרשמו</span>}</button>}
       <div style={{ display: "flex", gap: 7, overflowX: "auto" }}>
         {strengthTemplates.map((template) => <button key={template.id} onClick={() => setTemplateId(template.id)} aria-pressed={selected?.id === template.id}
           style={selected?.id === template.id ? button : quiet}>{template.name}</button>)}
         <button style={quiet} onClick={() => editTemplate(null)}>+ אימון</button>
       </div>
-      {!selected && <button disabled={busy} style={{ ...card, borderColor: "#315747", color: "#f4f7f6", textAlign: "right", cursor: "pointer", minHeight: 92, fontFamily: "Heebo, sans-serif" }} onClick={() => { setSwimDetail(null); setSwimEditorKey((k) => k + 1); setView("swimming"); }}>
-        <strong style={{ color: "#39e6b2", fontSize: 22 }}>שחייה בבריכה</strong><div style={{ ...muted, marginTop: 4 }}>תיעוד אחרי האימון · זמן, מרחק וסגנון</div>
-      </button>}
-      {selected ? <>
+      {selected && <>
         <div style={{ ...card, borderColor: "#315747" }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}><div><strong style={{ fontSize: 20 }}>{selected.name}</strong><div style={muted}>{selectedItems.length} תרגילים · צפייה אינה מתחילה אימון</div></div><button style={quiet} onClick={() => editTemplate(selected)}>ערוך</button></div>
-          <label style={{ ...muted, display: "block", marginTop: 16 }}>תאריך האימון<input type="date" value={date} onChange={(event) => setDate(event.target.value)} max={todayLocal()} style={{ ...input, marginTop: 5 }} /></label>
+          {!data.open && <label style={{ ...muted, display: "block", marginTop: 16 }}>תאריך האימון<input type="date" value={date} onChange={(event) => setDate(event.target.value)} max={todayLocal()} style={{ ...input, marginTop: 5 }} /></label>}
           {!data.open && <button style={{ ...button, width: "100%", marginTop: 10 }} disabled={busy || !date || !selectedItems.length} onClick={start}>התחל אימון</button>}
         </div>
+      </>}
       <button disabled={busy} style={{ ...card, borderColor: "#315747", color: "#f4f7f6", textAlign: "right", cursor: "pointer", minHeight: 92, fontFamily: "Heebo, sans-serif" }} onClick={() => { setSwimDetail(null); setSwimEditorKey((k) => k + 1); setView("swimming"); }}>
         <strong style={{ color: "#39e6b2", fontSize: 22 }}>שחייה בבריכה</strong><div style={{ ...muted, marginTop: 4 }}>תיעוד אחרי האימון · זמן, מרחק וסגנון</div>
       </button>
-        <WorkoutMuscleGroups key={selected.id} groups={groupExercisesByMuscle(selectedItems, (item) => data.exercises.find((exercise) => exercise.id === item.exercise_id)?.muscle_group)}
+      {selected ? <WorkoutMuscleGroups key={selected.id} groups={groupExercisesByMuscle(selectedItems, (item) => data.exercises.find((exercise) => exercise.id === item.exercise_id)?.muscle_group)}
           renderHeading={(item) => <span>{data.exercises.find((exercise) => exercise.id === item.exercise_id)?.name || "תרגיל בארכיון"}</span>}
           renderExercise={(item) => {
           const exercise = data.exercises.find((entry) => entry.id === item.exercise_id);
@@ -188,13 +202,12 @@ export default function Workouts({ data, onConfirm }) {
             <button style={{ ...quiet, marginTop: 10 }} onClick={() => editTemplate(selected, selectedItems.indexOf(item))}>ערוך סטים</button>
             {exercise && !exercise.archived_at && <button style={{ ...quiet, marginTop: 10 }} onClick={() => setExerciseEditor({ ...exercise, equipment: exercise.equipment || "", notes: exercise.notes || "", current: exercise })}>ערוך תרגיל: {exercise.name}</button>}
           </div>;
-        }} />
-      </> : <div style={{ ...card, color: "#8a9994" }}>אין תכנית עדיין. צור אימון ראשון והוסף תרגילים.</div>}
+        }} /> : <div style={{ ...card, color: "#8a9994" }}>אין תכנית עדיין. צור אימון ראשון והוסף תרגילים.</div>}
       <button style={quiet} onClick={() => setExerciseEditor(blankExercise())}>+ תרגיל אישי</button>
     </>}
 
     {view === "session" && data.detail && <WorkoutSession key={data.detail.session.id} data={data} busy={busy} run={run} onConfirm={onConfirm} onBack={() => setView(data.detail.session.status === "completed" ? "history" : "plan")}
-      onFinish={async (partial) => { const result = await run(() => data.finishSession(data.detail.session, partial), "האימון נשמר"); if (!result?.error) { localStorage.removeItem(`workout-timer:${data.userId}:${data.detail.session.id}`); await data.loadHistory(0); setView("history"); } else return "סיום האימון נכשל. נסה שוב."; }} />}
+      onFinish={async (partial) => { const result = await run(() => data.finishSession(data.detail.session, partial), "האימון נשמר"); if (result && !result.error) { localStorage.removeItem(`workout-timer:${data.userId}:${data.detail.session.id}`); setView("history"); } else return "סיום האימון נכשל. נסה שוב."; }} />}
 
     {view === "swimming" && <SwimmingSession key={`${swimDetail?.session.id || "new"}-${swimEditorKey}`} detail={swimDetail} userId={data.userId}
       onSave={data.saveSwim} onFindExisting={data.findSwimOnDate} onOpenExisting={openSession} onReload={openSession} onConfirm={onConfirm}
@@ -250,7 +263,7 @@ export default function Workouts({ data, onConfirm }) {
       </div>
     </>}
 
-    {exerciseEditor && <div role="dialog" aria-modal="true" aria-label="עריכת תרגיל" style={{ ...card, position: "fixed", inset: "8% max(12px, calc((100vw - 456px)/2)) 8%", zIndex: 50, overflowY: "auto", boxShadow: "0 0 0 100vmax rgba(0,0,0,.7)" }}>
+    {exerciseEditor && <div data-workout-editor onKeyDown={closeEditor} role="dialog" aria-modal="true" aria-label="עריכת תרגיל" style={{ ...card, position: "fixed", inset: "8% max(12px, calc((100vw - 456px)/2)) 8%", zIndex: 50, overflowY: "auto", boxShadow: "0 0 0 100vmax rgba(0,0,0,.7)" }}>
       <h2 style={{ marginTop: 0 }}>{exerciseEditor.current ? "עריכת תרגיל" : "תרגיל חדש"}</h2>
       {message && <div role="status" style={{ color: "#fb8b91" }}>{message}</div>}
       <WorkoutExerciseFields value={exerciseEditor} onChange={(patch) => setExerciseEditor((old) => ({ ...old, ...patch }))} />
@@ -258,7 +271,7 @@ export default function Workouts({ data, onConfirm }) {
       {exerciseEditor.current && <button style={{ ...quiet, color: "#fb8b91", marginTop: 16 }} onClick={() => onConfirm({ title: "העברת תרגיל לארכיון", body: "התיעוד הקודם יישאר זמין בהיסטוריה.", confirmLabel: "העבר לארכיון", onConfirm: async () => { const result = await data.archiveExercise(exerciseEditor.current); if (!result.error) setExerciseEditor(null); return result.error ? "הפעולה נכשלה" : ""; } })}>העבר לארכיון</button>}
     </div>}
 
-    {templateEditor && <div role="dialog" aria-modal="true" aria-label={templateEditor.focusIndex != null ? "עריכת סטים" : "עריכת אימון"} style={{ ...card, position: "fixed", inset: "5% max(12px, calc((100vw - 456px)/2)) 5%", zIndex: 50, overflowY: "auto", boxShadow: "0 0 0 100vmax rgba(0,0,0,.7)" }}>
+    {templateEditor && <div data-workout-editor onKeyDown={closeEditor} role="dialog" aria-modal="true" aria-label={templateEditor.focusIndex != null ? "עריכת סטים" : "עריכת אימון"} style={{ ...card, position: "fixed", inset: "5% max(12px, calc((100vw - 456px)/2)) 5%", zIndex: 50, overflowY: "auto", boxShadow: "0 0 0 100vmax rgba(0,0,0,.7)" }}>
       <h2 style={{ marginTop: 0 }}>{templateEditor.focusIndex != null ? "עריכת סטים" : templateEditor.current ? "עריכת אימון" : "אימון חדש"}</h2>
       {message && <div role="status" style={{ color: "#fb8b91" }}>{message}</div>}
       <div hidden={templateEditor.focusIndex != null}>
@@ -271,7 +284,7 @@ export default function Workouts({ data, onConfirm }) {
         return <div key={`${item.exercise_id}-${index}`} style={{ ...card, marginTop: 10, padding: 12 }}>
         <strong>{exercise?.name || "תרגיל בארכיון"}</strong>
         <div style={muted}>{exercise?.load_mode === "bodyweight" ? "משקל גוף · אפשר להשאיר את המשקל ריק" : exercise?.load_mode === "assisted" ? "המשקל מציין את הסיוע בק״ג" : "משקל בק״ג"}{exercise?.weight_basis === "per_hand" ? " · לכל יד" : ""}{exercise?.reps_basis === "per_side" ? " · חזרות לכל צד" : ""}</div>
-        {templateEditor.focusIndex == null && <div style={{ display: "flex", gap: 6, marginTop: 6 }}><button style={quiet} disabled={index === 0} onClick={() => setTemplateEditor((old) => { const items = [...old.items]; [items[index - 1], items[index]] = [items[index], items[index - 1]]; return { ...old, items }; })}>↑</button><button style={quiet} disabled={index === templateEditor.items.length - 1} onClick={() => setTemplateEditor((old) => { const items = [...old.items]; [items[index + 1], items[index]] = [items[index], items[index + 1]]; return { ...old, items }; })}>↓</button><button style={quiet} onClick={() => setTemplateEditor((old) => ({ ...old, items: old.items.filter((_, i) => i !== index) }))}>הסר</button></div>}
+        {templateEditor.focusIndex == null && <div style={{ display: "flex", gap: 6, marginTop: 6 }}><button aria-label={`העבר את ${exercise?.name || "התרגיל"} למעלה`} style={quiet} disabled={index === 0} onClick={() => setTemplateEditor((old) => { const items = [...old.items]; [items[index - 1], items[index]] = [items[index], items[index - 1]]; return { ...old, items }; })}>↑</button><button aria-label={`העבר את ${exercise?.name || "התרגיל"} למטה`} style={quiet} disabled={index === templateEditor.items.length - 1} onClick={() => setTemplateEditor((old) => { const items = [...old.items]; [items[index + 1], items[index]] = [items[index], items[index + 1]]; return { ...old, items }; })}>↓</button><button style={quiet} onClick={() => setTemplateEditor((old) => ({ ...old, items: old.items.filter((_, i) => i !== index) }))}>הסר</button></div>}
         {item.target_sets.map((target, targetIndex) => {
           const range = target.reps_range ?? (target.reps_min !== target.reps_max);
           return <fieldset key={targetIndex} style={{ border: "1px solid #27302c", borderRadius: 12, padding: 10, margin: "12px 0 0", minWidth: 0 }}>

@@ -242,7 +242,7 @@ export default function App({ session }) {
       h: Math.max(2, Math.round((Math.min(protein, SCALE) / SCALE) * CHART_H)),
       color: current ? "linear-gradient(180deg,#6ee7b7,#39e6b2)" : met ? "#2a9d6f" : "#2b2b31",
       glow: current ? "0 0 12px rgba(52,211,153,.5)" : "none",
-      labelColor: current ? "#39e6b2" : "#6f6f78",
+      labelColor: current ? "#39e6b2" : "#96a49e",
     });
     let bars, heading;
     if (chartRange === "month") {
@@ -260,7 +260,7 @@ export default function App({ session }) {
       totals: { protein: round(t.protein), calories: calorieIntake.toLocaleString(), count: t.count, pctLabel: Math.round(pctVal * 100) + "%" },
       waterMl: dailyWaterTotal(entries, selectedDay),
       waterEntries: todays.filter((entry) => entry.entry_kind === "water"),
-      remaining: round(remainingProtein(t.protein, goal)),
+      remaining: Math.ceil(remainingProtein(t.protein, goal)),
       proteinProgress: pctVal,
       calorieProgress: pct(t.calories, CALORIE_GOAL),
       calorieIntake,
@@ -641,7 +641,16 @@ export default function App({ session }) {
   const goTo = (s) => { setScreen(s); setSettingsOpen(false); };
 
   return (
-    <div className="app">
+    <div className="app" onKeyDown={event => {
+      if (event.key !== "Tab" || event.defaultPrevented) return;
+      const modal = event.currentTarget.querySelector('[role="alertdialog"]') || event.target.closest('[aria-modal="true"]');
+      if (!modal) return;
+      const controls = [...modal.querySelectorAll("button, input, select, textarea, summary, [href]")].filter(el =>
+        !el.matches(":disabled") && el.getClientRects().length > 0 && el.tabIndex >= 0);
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && event.target === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && event.target === last) { event.preventDefault(); first?.focus(); }
+    }}>
       <header style={{ flex: "none", minHeight: 74, padding: "calc(14px + env(safe-area-inset-top)) 20px 10px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: "#8a9994" }}>{header.sub}</div>
@@ -663,18 +672,18 @@ export default function App({ session }) {
         {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} />}
       </div>
 
-      {!addOpen && !settingsOpen && !editFood && !selectedEntry && !confirm && screen !== "mealPlan" && screen !== "today" && screen !== "workouts" && (
+      {!addOpen && !settingsOpen && !editFood && !selectedEntry && !confirm && screen === "trends" && (
         <button disabled={addSaving} className="h-fab" onClick={openAdd} aria-label="הוסף מזון" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", zIndex: 30, minWidth: 136, height: 48, padding: "0 22px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "1px solid #74f0c8", fontFamily: "inherit", fontSize: 15, fontWeight: 900, background: "#39e6b2", color: "#03120d", borderRadius: 24, cursor: addSaving ? "not-allowed" : "pointer", opacity: addSaving ? .45 : 1, boxShadow: "0 8px 28px rgba(57,230,178,.28)" }}>
           <Plus size={20} sw={3} /> הוסף
         </button>
       )}
 
       <div className="bottom-nav">
-        <NavBtn color={screen === "today" ? "#39e6b2" : "#6f6f78"} label="היום" onClick={() => goTo("today")}><Home size={24} /></NavBtn>
-        <NavBtn color={screen === "mealPlan" ? "#39e6b2" : "#6f6f78"} label="תפריט" onClick={() => goTo("mealPlan")}><Utensils size={24} /></NavBtn>
-        <NavBtn color={screen === "trends" ? "#39e6b2" : "#6f6f78"} label="מגמות" onClick={() => goTo("trends")}><Chart size={24} /></NavBtn>
-        <NavBtn color={screen === "foods" ? "#39e6b2" : "#6f6f78"} label="מאכלים" onClick={() => goTo("foods")}><ListIcon size={24} /></NavBtn>
-        <NavBtn color={screen === "workouts" ? "#39e6b2" : "#6f6f78"} label="אימונים" onClick={() => goTo("workouts")}><Dumbbell size={24} /></NavBtn>
+        <NavBtn color={screen === "today" ? "#39e6b2" : "#96a49e"} label="היום" onClick={() => goTo("today")}><Home size={24} /></NavBtn>
+        <NavBtn color={screen === "mealPlan" ? "#39e6b2" : "#96a49e"} label="תפריט" onClick={() => goTo("mealPlan")}><Utensils size={24} /></NavBtn>
+        <NavBtn color={screen === "trends" ? "#39e6b2" : "#96a49e"} label="מגמות" onClick={() => goTo("trends")}><Chart size={24} /></NavBtn>
+        <NavBtn color={screen === "foods" ? "#39e6b2" : "#96a49e"} label="מאכלים" onClick={() => goTo("foods")}><ListIcon size={24} /></NavBtn>
+        <NavBtn color={screen === "workouts" ? "#39e6b2" : "#96a49e"} label="אימונים" onClick={() => goTo("workouts")}><Dumbbell size={24} /></NavBtn>
       </div>
 
       {addOpen && (

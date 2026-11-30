@@ -79,7 +79,7 @@ body {
   z-index: 20;
 }
 
-input::placeholder { color: #68736f; opacity: 1; }
+input::placeholder, textarea::placeholder { color: #9ba9a2; opacity: 1; }
 input { -webkit-appearance: none; }
 input:focus, select:focus, textarea:focus { border-color: #39e6b2 !important; box-shadow: 0 0 0 3px rgba(57,230,178,.12); outline: none; }
 button:focus-visible { outline: 2px solid #39e6b2; outline-offset: 2px; }
@@ -184,3 +184,8 @@ button:active:not(:disabled) { transform: scale(.97); transition: transform 100m
   .pc-sheet { border-color: #7a8984 !important; }
   button:focus-visible { outline-width: 3px; }
 }
+
+body, input, select, button { font-variant-numeric: tabular-nums; }
+summary { min-height:44px; padding-block:10px; cursor:pointer; }
+:where(input, select, textarea, summary):focus-visible { outline:2px solid #39e6b2 !important; outline-offset:2px; }
+dialog::backdrop { background:rgb(0 0 0 / 70%); }

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Utensils } from "../lib/icons.jsx";
 import { CALORIE_GOAL } from "../lib/nutrition.js";
 
 const meals = [
@@ -64,23 +63,13 @@ export default function MealPlan() {
   const [rulesOpen, setRulesOpen] = useState(false);
   return (
     <div>
-      <section style={{ background: "radial-gradient(circle at 20% 10%,rgba(57,230,178,.12),transparent 38%),#111512", border: "1px solid #2c4a40", borderRadius: 24, padding: "20px 18px", marginBottom: 22, position: "relative", overflow: "hidden" }}>
-        <div style={{ position: "absolute", width: 150, height: 150, top: -80, left: -45, background: "radial-gradient(circle,rgba(52,211,153,.18),transparent 70%)" }} />
-        <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-          <span style={{ width: 36, height: 36, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(52,211,153,.14)", color: "#34d399" }}><Utensils size={19} /></span>
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 800 }}>תפריט החיטוב שלך</div>
-            <div style={{ fontSize: 12, color: "#8a9994", marginTop: 1 }}>נקודת פתיחה ליום עם אימון או בלעדיו</div>
-          </div>
-        </div>
-        <div style={{ position: "relative", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 16 }}>
-          {targets.map(([label, value]) => (
-            <div key={label} style={{ padding: "12px", borderRadius: 14, background: "#171b18", border: "1px solid #303a35", textAlign: "center" }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: "#8a9994" }}>{label}</div>
-              <div style={{ marginTop: 3, fontSize: 18, fontWeight: 900, color: label === "חלבון" ? "#39e6b2" : label === "קלוריות" ? "#fb923c" : "#f4f7f6" }}>{value}</div>
-            </div>
-          ))}
-        </div>
+      <section aria-labelledby="meal-goals" style={{marginBottom:18}}>
+        <h2 id="meal-goals" style={{fontSize:18, margin:"4px 0 8px"}}>יעדי התפריט</h2>
+        <dl style={{display:"grid", gridTemplateColumns:"repeat(4,minmax(0,1fr))", gap:6, margin:0}}>
+          {targets.map(([label,value]) => <div key={label}>
+            <dt style={{color:"#a5b3ab",fontSize:13}}>{label}</dt><dd style={{margin:0,fontWeight:800}}><bdi>{value}</bdi></dd>
+          </div>)}
+        </dl>
       </section>
 
       <div style={{ fontSize: 16, fontWeight: 800, margin: "0 4px 12px" }}>הארוחות שלך</div>

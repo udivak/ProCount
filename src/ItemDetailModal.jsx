@@ -58,9 +58,13 @@ export default function ItemDetailModal({ entry, busy = false, onClose, onDelete
     { k: "מקור", v: entry.sub },
   ];
 
-  useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
-    const escape = (event) => { if (event.key === "Escape" && !isBusy && !moveLock.current) onClose(); };
+    const opener = document.activeElement;
+    closeRef.current?.focus();
+    return () => opener?.focus();
+  }, []);
+  useEffect(() => {
+    const escape = (event) => { if (event.key === "Escape" && !document.querySelector('[role="alertdialog"]') && !isBusy && !moveLock.current) onClose(); };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [isBusy, onClose]);

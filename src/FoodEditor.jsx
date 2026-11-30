@@ -94,9 +94,13 @@ export default function FoodEditor({ food, onSave, onEstimateNutrition, onDelete
     onClose();
   };
 
-  useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
-    const escape = (event) => { if (event.key === "Escape" && !saveLock.current && !saving) { invalidateEstimate(true); onClose(); } };
+    const opener = document.activeElement;
+    closeRef.current?.focus();
+    return () => opener?.focus();
+  }, []);
+  useEffect(() => {
+    const escape = (event) => { if (event.key === "Escape" && !document.querySelector('[role="alertdialog"]') && !saveLock.current && !saving) { invalidateEstimate(true); onClose(); } };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [saving, onClose]);

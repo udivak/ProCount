@@ -1,3 +1,4 @@
+import PermissionChoices from "../PermissionChoices.jsx";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft } from "../lib/icons.jsx";
 
@@ -7,7 +8,11 @@ export default function Settings({ goal, waterGoal, name, email, onBack, onName,
   const [connectorBusy, setConnectorBusy] = useState(false);
   const backRef = useRef(null);
 
-  useEffect(() => { backRef.current?.focus(); }, []);
+  useEffect(() => {
+    const opener = document.activeElement;
+    backRef.current?.focus();
+    return () => opener?.focus();
+  }, []);
   useEffect(() => {
     const escape = (event) => { if (event.key === "Escape") onBack(); };
     window.addEventListener("keydown", escape);
@@ -42,16 +47,14 @@ export default function Settings({ goal, waterGoal, name, email, onBack, onName,
           {connectorPermissions.map((grant) => <div key={grant.client_id} style={{ padding: 18 }}>
             <div style={{ color: "#f4f7f6", fontWeight: 700 }}>{grant.client_name || "סוכן AI"}</div>
             <div dir="ltr" style={{ overflowWrap: "anywhere", color: "#8a9994", fontSize: 12 }}>{grant.client_id}</div>
-            {[["food_catalog", "הוספת מאכלים לקטלוג"], ["water", "מים"], ["meals", "ארוחות"], ["workouts", "הוספת אימונים"], ["workout_catalog", "ניהול תרגילים ותבניות"], ["workout_edit", "תיקון, ביטול ושחזור אימונים"]].map(([key, label]) => <label key={key} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 44, color: "#f4f7f6" }}>
-              <input type="checkbox" style={{ WebkitAppearance: "checkbox", appearance: "auto", accentColor: "var(--pc-protein)", width: 22, height: 22, flexShrink: 0, margin: 0 }} disabled={connectorBusy} checked={!!grant[key]} onChange={async (event) => {
+            <PermissionChoices values={grant} disabled={connectorBusy} onChange={async (key, checked) => {
                 setConnectorBusy(true); setConnectorError("");
                 try {
-                  const result = await onConnectorPermission(grant.client_id, { [key]: event.target.checked });
+                  const result = await onConnectorPermission(grant.client_id, { [key]: checked });
                   if (result.error) setConnectorError("עדכון ההרשאה נכשל. נסה שוב.");
                 } catch { setConnectorError("עדכון ההרשאה נכשל. נסה שוב."); }
                 finally { setConnectorBusy(false); }
-              }} />{label}
-            </label>)}
+              }} />
           </div>)}
           {connectorError && <p role="alert" style={{ color: "#fb7185", padding: 18 }}>{connectorError}</p>}
         </section>

@@ -19,7 +19,7 @@ export default function Trends({ goal, streak, avg, bars, goalY, calAvg, heading
             <div key={index} className="trend-bar" aria-label={`${bar.label}: ${bar.value} גרם`}>
               <strong>{bar.value}</strong>
               <div style={{ height: bar.h, background: bar.color, boxShadow: bar.glow }} />
-              <span style={{ color: bar.labelColor }}>{bar.label}</span>
+              <span style={{ color: bar.labelColor }}><bdi>{bar.label}</bdi></span>
             </div>
           ))}
         </div>

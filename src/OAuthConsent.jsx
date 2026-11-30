@@ -1,3 +1,4 @@
+import PermissionChoices from "./PermissionChoices.jsx";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "./lib/supabase.js";
 import { withSubmissionLock } from "./lib/submission.js";
@@ -59,9 +60,7 @@ export default function OAuthConsent() {
             <div style={{ color: "#c8d1ce", fontSize: 15, lineHeight: 1.5 }}>
               גישה לקריאת נתוני התזונה, המים, היעדים והאימונים שלך. אפשר לאשר בנפרד הוספת רישומים ומאכלים לקטלוג, ניהול תוכנית אימונים ותיקון אימונים; ניתן לבטל בהגדרות בכל עת.
             </div>
-            {[["food_catalog", "הוספת מאכלים לקטלוג"], ["water", "הוספת מים"], ["meals", "הוספת ארוחות"], ["workouts", "הוספת אימונים שבוצעו"], ["workout_catalog", "ניהול תרגילים ותבניות אימון"], ["workout_edit", "תיקון, ביטול ושחזור אימונים"]].map(([key, label]) => <label key={key} style={{ display: "flex", alignItems: "center", minHeight: 44, gap: 10 }}>
-              <input type="checkbox" disabled={busy} checked={permissions[key]} onChange={(event) => setPermissions({ ...permissions, [key]: event.target.checked })} />{label}
-            </label>)}
+            <PermissionChoices values={permissions} disabled={busy} onChange={(key, checked) => setPermissions(old => ({...old, [key]: checked}))} />
             <div dir="ltr" style={{ textAlign: "right", color: "#66716d", fontSize: 12 }}>{details.user.email}</div>
             <button type="button" disabled={busy} onClick={() => decide(true)}
               style={{ ...button, marginTop: 4, background: "linear-gradient(180deg,#39e6b2,#23bd91)", color: "#03120d" }}>

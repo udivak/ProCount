@@ -23,10 +23,11 @@ export default function ConfirmDialog({ title, body, confirmLabel = "מחק", ca
   });
 
   useEffect(() => {
+    const opener = document.activeElement;
     cancelRef.current?.focus();
     const escape = (event) => { if (event.key === "Escape") cancel(); };
     window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
+    return () => { window.removeEventListener("keydown", escape); opener?.focus(); };
   }, []);
 
   return (

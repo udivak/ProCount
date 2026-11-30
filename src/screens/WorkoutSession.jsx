@@ -175,18 +175,20 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
   };
 
   return <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-    <button style={{ ...quiet, alignSelf: "start" }} onClick={onBack}>חזרה</button>
+
     <div style={{ ...card, borderColor: "#315747" }}>
-      <strong style={{ fontSize: 22 }}>{session.template_name}</strong>
-      <div style={muted}>{session.status === "completed" ? "אימון שהושלם" : "אימון פתוח"}{session.partial ? " · חלקי" : ""}</div>
+      <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", gap:8}}>
+        <strong style={{ fontSize: 22 }}>{session.template_name}</strong><button style={quiet} onClick={onBack}>חזרה</button>
+      </div>
+      <div style={muted}>{session.status === "cancelled" ? "אימון מבוטל" : session.status === "completed" ? "אימון שהושלם" : "אימון פתוח"}{session.partial ? " · חלקי" : ""} · {progress.saved}/{progress.total} סטי יעד</div>
       <details><summary>אפשרויות אימון</summary>
       <label style={{ ...muted, display: "block", marginTop: 12 }}>תאריך האימון<input type="date" value={date} max={todayLocal()} onChange={(event) => setDate(event.target.value)} style={input} /></label>
       {date !== session.performed_on && <button style={{ ...quiet, marginTop: 8 }} onClick={saveDate}>שמור תאריך</button>}
       {session.status === "in_progress" && !complete && <button style={quiet} disabled={busy || pendingSets > 0} onClick={finish}>סיים אימון חלקי</button>}
-      </details>
-      {session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {localStorage.removeItem(timerKey); setRestUntil(0);}}>המשך עכשיו</button></div>}
       {session.kind === "strength" && session.status === "in_progress" &&
         <button style={{ ...quiet, display: "block", marginTop: 12 }} disabled={busy || pendingSets > 0} onClick={() => setAddingExercise(true)}>+ הוסף תרגיל</button>}
+      </details>
+      {session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {localStorage.removeItem(timerKey); setRestUntil(0);}}>המשך עכשיו</button></div>}
     </div>
     {addingExercise && <AddWorkoutExercise sessionId={session.id} sessionExercises={exercises} catalog={data.exercises}
       onAdd={data.addSessionExercise} onAdded={exerciseAdded} onClose={() => setAddingExercise(false)} />}
@@ -201,19 +203,19 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     {item && <section style={card}>
       <strong style={{ fontSize: 21 }}>{item.exercise_name}</strong>
       {item.notes && <div style={muted}>{item.notes}</div>}
-      {item.status !== "skipped" && <SetRow key={`${item.id}-${position}-${saved?.revision || 0}`} item={item} position={position} target={item.target_sets[position]}
+      {session.status !== "cancelled" && item.status !== "skipped" && <SetRow key={`${item.id}-${position}-${saved?.revision || 0}`} item={item} position={position} target={item.target_sets[position]}
         priorToday={currentSets.filter(set => set.position < position).at(-1)} previous={(previous[item.id] || []).find(set => set.set_position === position)} saved={saved} userId={data.userId} sessionId={session.id} onSave={saveSet} onSaved={setSaved} />}
       {currentSets.map(set => <button disabled={pendingSets > 0} key={set.id} style={{ ...quiet, display: "block", width: "100%", marginTop: 6 }} onClick={() => select({exerciseId: item.id, position: set.position})}>
         סט {set.position + 1} · {set.reps} חזרות {set.load_kg != null && `· ${set.load_kg} ק״ג`} · עריכה
       </button>)}
-      <div style={{display:"flex", gap:8, marginTop:10}}>
+      {session.status !== "cancelled" && <div style={{display:"flex", gap:8, marginTop:10}}>
         {item.status !== "skipped" && <button disabled={pendingSets > 0} style={quiet} onClick={() => select({ exerciseId: item.id, position: Math.max(item.target_sets.length, ...currentSets.map(set => set.position + 1), ...drafts().filter(d => d.exerciseId === item.id).map(d => d.position + 1)) })}>+ הוסף סט</button>}
         <button disabled={busy || pendingSets > 0} style={quiet} onClick={async () => {
           const status = item.status === "skipped" ? "pending" : "skipped";
           const result = await run(() => data.setExerciseStatus(item, status), "עודכן");
           if (result && !result.error) select(workoutFocus(exercises.map(e => e.id === item.id ? {...e, status} : e), sets, drafts()));
         }}>{item.status === "skipped" ? "בטל דילוג" : "דלג על התרגיל"}</button>
-      </div>
+      </div>}
     </section>}
     {session.status === "in_progress" && !progress.remaining && <div style={card}>
       <div style={muted}>{progress.saved} סטי יעד נשמרו מתוך {progress.total}. סטים ריקים לא ייספרו.</div>
