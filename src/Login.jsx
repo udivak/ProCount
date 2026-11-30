@@ -28,7 +28,7 @@ export default function Login() {
   const inputStyle = { width: "100%", minHeight: 54, textAlign: "right", background: "#171b18", border: "1px solid #2a342f", borderRadius: 14, padding: "15px 16px", color: "#f4f7f6", fontSize: 16, fontFamily: "inherit", outline: "none" };
 
   return (
-    <div className="app" style={{ justifyContent: "center", padding: "max(28px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom))", background: "radial-gradient(circle at 50% 35%,#101714 0,#070a09 48%)" }}>
+    <div className="app" style={{ overflowY: "auto", justifyContent: "safe center", padding: "max(28px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom))", background: "radial-gradient(circle at 50% 35%,#101714 0,#070a09 48%)" }}>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: 28 }}>
         <div style={{ fontSize: "clamp(2rem,10vw,2.75rem)", lineHeight: 1, fontWeight: 900, letterSpacing: "-.035em" }}>ProCount</div>
         <div style={{ fontSize: 15, fontWeight: 600, color: "#8a9994", marginTop: 10 }}>{mode === "login" ? "כניסה לחשבון" : "יצירת חשבון"}</div>
@@ -61,7 +61,7 @@ export default function Login() {
           {mode === "login" ? "אין לך חשבון? הרשמה" : "יש לך חשבון? התחברות"}
         </button>
       </form>
-      <div style={{ marginTop: 24, textAlign: "center", color: "#66716d", fontSize: 12, fontWeight: 600 }}>הנתונים שלך נשארים בחשבון האישי</div>
+      <div style={{ marginTop: 24, textAlign: "center", color: "#9aa8a1", fontSize: 12, fontWeight: 600 }}>הנתונים שלך נשארים בחשבון האישי</div>
     </div>
   );
 }

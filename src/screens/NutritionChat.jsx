@@ -69,9 +69,9 @@ export default function NutritionChat(
       if (e.key === "Tab") {
         const nodes = [
           ...panel.current.querySelectorAll(
-            "button:not(:disabled),input:not(:disabled):not([hidden]),textarea:not(:disabled),select:not(:disabled)",
+            "summary,button:not(:disabled),input:not(:disabled):not([hidden]),textarea:not(:disabled),select:not(:disabled)",
           ),
-        ];
+        ].filter(node => node.getClientRects().length > 0);
         const first = nodes[0], last = nodes.at(-1);
         if (
           e.shiftKey &&

@@ -41,7 +41,7 @@ export default function OAuthConsent() {
   const host = details && safeHost(details.redirect_uri);
 
   return (
-    <div className="app" style={{ justifyContent: "center", padding: "max(28px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom))", background: "radial-gradient(circle at 50% 35%,#101714 0,#070a09 48%)" }}>
+    <div className="app" style={{ overflowY: "auto", justifyContent: "safe center", padding: "max(28px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom))", background: "radial-gradient(circle at 50% 35%,#101714 0,#070a09 48%)" }}>
       <div style={{ textAlign: "center", fontSize: "clamp(1.75rem,8vw,2.25rem)", fontWeight: 900, letterSpacing: "-.035em", marginBottom: 22 }}>ProCount</div>
       <div style={card}>
         {error ? (
@@ -61,7 +61,7 @@ export default function OAuthConsent() {
               גישה לקריאת נתוני התזונה, המים, היעדים והאימונים שלך. אפשר לאשר בנפרד הוספת רישומים ומאכלים לקטלוג, ניהול תוכנית אימונים ותיקון אימונים; ניתן לבטל בהגדרות בכל עת.
             </div>
             <PermissionChoices values={permissions} disabled={busy} onChange={(key, checked) => setPermissions(old => ({...old, [key]: checked}))} />
-            <div dir="ltr" style={{ textAlign: "right", color: "#66716d", fontSize: 12 }}>{details.user.email}</div>
+            <div dir="ltr" style={{ textAlign: "right", color: "#9aa8a1", fontSize: 12 }}>{details.user.email}</div>
             <button type="button" disabled={busy} onClick={() => decide(true)}
               style={{ ...button, marginTop: 4, background: "linear-gradient(180deg,#39e6b2,#23bd91)", color: "#03120d" }}>
               {busy ? "מתבצע…" : "אישור"}
