@@ -206,20 +206,13 @@ export default function Workouts({ data, onConfirm }) {
       {data.history.length === 0 && <div style={{ ...card, color: "#8a9994" }}>אין אימונים שהושלמו עדיין.</div>}
       {data.history.map((session) => <button key={session.id} style={{ ...card, color: "#f4f7f6", textAlign: "right", minHeight: 66, font: "700 15px Heebo, sans-serif", cursor: "pointer" }} onClick={() => openSession(session.id)}>
         {session.template_name} <span style={muted}>· {session.performed_on} {session.status === "cancelled" ? "· מבוטל" : session.partial ? "· אימון חלקי" : ""}</span>
+        {session.kind !== "swimming" && <div style={muted}>{session.recorded} סטים נרשמו · {session.targets} סטי יעד</div>}
         {session.kind === "swimming" && <div style={{ ...muted, marginTop: 5 }}>{swimLabel(session.swim)}{session.swim?.stroke ? ` · ${SWIM_STROKES[session.swim.stroke]}` : ""}</div>}
       </button>)}
       {data.hasMore && <button style={quiet} onClick={async () => { const r = await data.loadHistory(page + 1, includeCancelled); if (!r.error && r.data !== null) setPage(page + 1); else if (r.error) setMessage("טעינת ההיסטוריה נכשלה."); }}>טען אימונים נוספים</button>}
     </>}
 
     {view === "progress" && <>
-      <div style={card}>
-        <strong>עקביות השבוע</strong>
-        <div dir="ltr" style={{ fontSize: 24, fontWeight: 900, color: "#39e6b2", textAlign: "right" }}>{data.consistency.total} / {data.weeklyGoal}</div>
-        <div style={muted}>{data.consistency.partial} אימונים חלקיים · צפייה בתכנית אינה נספרת</div>
-        <div style={{ ...muted, marginTop: 5 }}>{data.consistency.total - (data.consistency.swimming || 0)} כוח · {data.consistency.swimming || 0} שחייה</div>
-        <label style={{ ...muted, display: "block", marginTop: 10 }}>יעד אימונים שבועי<input style={{ ...input, maxWidth: 110 }} type="number" inputMode="numeric" min="1" max="14" value={weeklyDraft} onChange={(event) => setWeeklyDraft(event.target.value)} /></label>
-        <button style={{ ...quiet, marginTop: 7 }} onClick={() => { const goal = Number(weeklyDraft); if (Number.isInteger(goal) && goal >= 1 && goal <= 14) run(() => data.setWeeklyGoal(goal), "היעד נשמר"); else setMessage("בחר יעד בין 1 ל־14."); }}>שמור יעד</button>
-      </div>
       <div style={{ display: "flex", gap: 8 }}>{[["strength", "כוח"], ["swimming", "שחייה"]].map(([kind, label]) => <button key={kind} style={progressKind === kind ? button : quiet} aria-pressed={progressKind === kind} onClick={() => setProgressKind(kind)}>{label}</button>)}</div>
       {progressKind === "swimming" && <>
         <div style={{ display: "flex", gap: 6 }}>{[["month", "חודש"], ["quarter", "3 חודשים"], ["year", "שנה"]].map(([key, label]) => <button key={key} style={range === key ? button : quiet} aria-pressed={range === key} onClick={() => setRange(key)}>{label}</button>)}</div>
@@ -243,9 +236,18 @@ export default function Workouts({ data, onConfirm }) {
           <div aria-label="נתוני ביצועים" style={{ marginTop: 10 }}>{points.map((point, index) => <button key={`${point.sessionId}-${index}`} onClick={() => openSession(point.sessionId)} style={{ ...quiet, display: "block", textAlign: "right", width: "100%", marginTop: 6 }}>
             {point.date} · {point.template} · {point.heaviest ? `${point.heaviest.load_kg == null ? "משקל גוף" : `${point.heaviest.load_kg} ק״ג`} × ${point.heaviest.reps}` : "ללא סט עבודה"}{point.volume != null ? ` · נפח ${point.volume}` : ""}
           </button>)}</div>
-        </>}
+    </>}
       </div>
       </>}
+          <div style={card}>
+        <strong>עקביות השבוע</strong>
+        <div dir="ltr" style={{ fontSize: 24, fontWeight: 900, color: "#39e6b2", textAlign: "right" }}>{data.consistency.total} / {data.weeklyGoal}</div>
+        <div style={muted}>{data.consistency.partial} אימונים חלקיים · צפייה בתכנית אינה נספרת</div>
+        <div style={{ ...muted, marginTop: 5 }}>{data.consistency.total - (data.consistency.swimming || 0)} כוח · {data.consistency.swimming || 0} שחייה</div>
+        <details><summary>עריכת יעד שבועי</summary>
+        <label style={{ ...muted, display: "block", marginTop: 10 }}>יעד אימונים שבועי<input style={{ ...input, maxWidth: 110 }} type="number" inputMode="numeric" min="1" max="14" value={weeklyDraft} onChange={(event) => setWeeklyDraft(event.target.value)} /></label>
+        <button style={{ ...quiet, marginTop: 7 }} onClick={() => { const goal = Number(weeklyDraft); if (Number.isInteger(goal) && goal >= 1 && goal <= 14) run(() => data.setWeeklyGoal(goal), "היעד נשמר"); else setMessage("בחר יעד בין 1 ל־14."); }}>שמור יעד</button></details>
+      </div>
     </>}
 
     {exerciseEditor && <div role="dialog" aria-modal="true" aria-label="עריכת תרגיל" style={{ ...card, position: "fixed", inset: "8% max(12px, calc((100vw - 456px)/2)) 8%", zIndex: 50, overflowY: "auto", boxShadow: "0 0 0 100vmax rgba(0,0,0,.7)" }}>

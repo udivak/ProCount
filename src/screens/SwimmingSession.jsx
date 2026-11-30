@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { todayLocal, shiftDate } from "../lib/date.js";
-import { parseSwim, swimPace, SWIM_STROKES } from "../lib/swimming.js";
+import { parseSwim, swimPace, swimLabel, SWIM_STROKES } from "../lib/swimming.js";
 
 const card = { border: "1px solid #27302c", borderRadius: 18, background: "#111512", padding: 16 };
 const input = { width: "100%", minWidth: 0, minHeight: 44, border: "1px solid #354039", borderRadius: 11, background: "#171b18", color: "#f4f7f6", font: "700 16px Heebo, sans-serif", padding: "8px 11px" };
@@ -82,6 +82,10 @@ export default function SwimmingSession({ detail, userId, onSave, onBack, onOpen
       <h2 style={{ margin: "0 0 6px", fontSize: 24 }}>שחייה בבריכה</h2>
       <div style={muted}>{cancelled ? "אימון מבוטל · הסיכום נשמר" : current ? "סיכום האימון · אפשר לעדכן את הביצוע" : "סיכום אחרי האימון · מתעדים רק מה שבוצע"}</div>
     </div>
+    {parsed && <div style={card} aria-live="polite">
+      <strong style={{ color: "#39e6b2", fontSize: 22 }}>{swimLabel(parsed)}</strong>
+      {pace && <div style={{ marginTop: 6 }}>קצב ממוצע כולל מנוחות ל־100 מ׳: <bdi dir="ltr" style={{ fontWeight: 800 }}>{pace}</bdi></div>}
+    </div>}
     <fieldset disabled={frozen} style={{ ...card, margin: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
       <legend style={{ color: "#8ff0ce", fontWeight: 700 }}>פרטי השחייה</legend>
       <label style={muted}>תאריך האימון<input aria-label="תאריך השחייה" style={input} type="date" max={todayLocal()} value={draft.date} onChange={(e) => change({ date: e.target.value })} /></label>
@@ -99,13 +103,11 @@ export default function SwimmingSession({ detail, userId, onSave, onBack, onOpen
         </div>
         <div style={muted}>אורך = מעבר בכיוון אחד. הלוך־חזור = שני אורכים.</div>
       </>}
+      <details><summary>סגנון והערה</summary>
       <label style={muted}>סגנון · רשות<select style={input} value={draft.stroke} onChange={(e) => change({ stroke: e.target.value })}><option value="">ללא סגנון</option>{Object.entries(SWIM_STROKES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label style={muted}>הערה · רשות<textarea style={{ ...input, minHeight: 78, resize: "vertical" }} maxLength={1000} value={draft.notes} onChange={(e) => change({ notes: e.target.value })} /></label>
+      </details>
     </fieldset>
-    {parsed && <div style={card} aria-live="polite">
-      <strong style={{ color: "#39e6b2", fontSize: 22 }}>{parsed.distance_m == null ? "מרחק לא תועד" : `${parsed.distance_m.toLocaleString("he-IL")} מטר`}</strong>
-      {pace && <div style={{ marginTop: 6 }}>קצב ממוצע כולל מנוחות ל־100 מ׳: <bdi dir="ltr" style={{ fontWeight: 800 }}>{pace}</bdi></div>}
-    </div>}
     {error && <div role="alert" style={{ color: "#fb8b91", fontSize: 14 }}>{error}</div>}
     {duplicateId && <button style={quiet} disabled={busy} onClick={() => { localStorage.removeItem(key); onOpenExisting(duplicateId); }}>פתח את אימון השחייה הקיים</button>}
     {stale && current && <button style={quiet} onClick={() => { localStorage.removeItem(key); onReload(current.id); }}>טען את האימון המעודכן</button>}

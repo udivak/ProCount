@@ -2,7 +2,7 @@ import { mealWeight, parseMealItems } from "./lib/mealEstimate.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData, useWorkouts, RANGE_DAYS } from "./store.js";
 import { headerDate, lastNDates, lastNWeeks, weekdayLabel, weekRangeLabel, shiftDate, dayLabel, greeting } from "./lib/date.js";
-import { CALORIE_GOAL, calorieBalance, dailyTotals, dailyWaterTotal, remainingProtein, pct, dailyPace, streak, proteinByDay, weekSeries, weeklyAverageSeries, avgCaloriesPerActiveDay, average, entriesByMeal, proteinSuggestion } from "./lib/nutrition.js";
+import { CALORIE_GOAL, calorieBalance, dailyTotals, dailyWaterTotal, remainingProtein, pct, dailyPace, streak, proteinByDay, weekSeries, weeklyAverageSeries, rangeAverages, entriesByMeal, proteinSuggestion } from "./lib/nutrition.js";
 import { acquireRequestLock, captureFoodEstimateRequest, capturePhotoRequest, captureRequestRevision, clearRequestLock, releaseRequestLock } from "./lib/request.js";
 import { withSubmissionLock } from "./lib/submission.js";
 import { foodUndoTarget } from "./lib/delete.js";
@@ -231,7 +231,9 @@ export default function App({ session }) {
       return { ...e, id: e.id, name: e.name || "רישום ללא שם", sub: s.sub, tag: s.tag, iconBg: s.iconBg, iconColor: s.iconColor, protein: round(e.protein_g), calories: round(e.calories), grams: e.grams == null ? null : Number(e.grams), proteinRaw: Number(e.protein_g) || 0, raw: e };
     });
 
-    const dates = lastNDates(7);
+    const weeks = lastNWeeks(chartRange === "month" ? 4 : 1);
+    const dates = weeks.flat();
+    const averages = rangeAverages(entries, dates);
     const series = weekSeries(entries, dates);
     // Bar height/color share one formula across ranges so the daily goal line stays comparable.
     const bar = (protein, current, met, label) => ({
@@ -244,8 +246,8 @@ export default function App({ session }) {
     });
     let bars, heading;
     if (chartRange === "month") {
-      const weeks = weeklyAverageSeries(entries, lastNWeeks(4));
-      bars = weeks.map((w, i) => bar(w.protein, i === weeks.length - 1, w.protein >= goal, weekRangeLabel(w.dates)));
+      const buckets = weeklyAverageSeries(entries, weeks);
+      bars = buckets.map((w, i) => bar(w.protein, i === weeks.length - 1, w.protein >= goal, weekRangeLabel(w.dates)));
       heading = "חלבון · 4 שבועות";
     } else {
       bars = series.map((d) => bar(d.protein, d.date === today, d.protein >= goal, weekdayLabel(d.date, today)));
@@ -270,9 +272,9 @@ export default function App({ session }) {
       bars,
       heading,
       goalY: Math.round((Math.min(goal, SCALE) / SCALE) * CHART_H),
-      avg: average(series.map((d) => d.protein)),
+      avg: averages.protein,
       streak: streak(proteinByDay(entries), goal),
-      calAvg: avgCaloriesPerActiveDay(entries, dates).toLocaleString(),
+      calAvg: averages.calories.toLocaleString(),
       foodVm,
       // Local estimate only; the server enforces the UTC daily analysis limit.
       aiQuota: 30,

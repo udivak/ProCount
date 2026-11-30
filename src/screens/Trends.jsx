@@ -4,13 +4,13 @@ export default function Trends({ goal, streak, avg, bars, goalY, calAvg, heading
   return (
     <div className="trends-neon">
       <div className="trend-range" role="group" aria-label="טווח המגמה">
-        <button type="button" aria-pressed={range === "week"} onClick={() => onRange("week")}>שבוע</button>
-        <button type="button" aria-pressed={range === "month"} onClick={() => onRange("month")}>חודש</button>
+        <button type="button" aria-pressed={range === "week"} onClick={() => onRange("week")}>7 ימים</button>
+        <button type="button" aria-pressed={range === "month"} onClick={() => onRange("month")}>4 שבועות</button>
       </div>
 
-      <section className="trend-chart" aria-label={`${heading}. ממוצע שבועי ${avg} גרם חלבון ליום`}>
+      <section className="trend-chart" aria-label={`${heading}. ממוצע ליום ${avg} גרם חלבון ליום`}>
         <div className="trend-chart-head">
-          <div><span>ממוצע שבועי</span><strong>{avg}<small> גרם</small></strong></div>
+          <div><span>ממוצע ליום</span><strong>{avg}<small> גרם</small></strong></div>
           <div><span>{heading}</span><small>יעד יומי: {goal} גרם</small></div>
         </div>
         <div className="trend-bars">
@@ -32,7 +32,7 @@ export default function Trends({ goal, streak, avg, bars, goalY, calAvg, heading
         </section>
         <section className="trend-stat">
           <span className="trend-stat-icon calories"><Flame size={20} /></span>
-          <div><span>קלוריות</span><strong>{calAvg}</strong><small>ממוצע שבועי</small></div>
+          <div><span>קלוריות</span><strong>{calAvg}</strong><small>ליום מתועד</small></div>
         </section>
       </div>
     </div>

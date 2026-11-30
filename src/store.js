@@ -530,7 +530,13 @@ export function useWorkouts(session, enabled) {
     if (revision !== historyRequest.current) return { data: null, error: null };
     if (!result.error) {
       const rows = (result.data || []).slice(0, 20).map(({ workout_swim_details, ...row }) => ({ ...row, swim: workout_swim_details }));
-      setHistory((old) => page ? [...old, ...rows] : rows);
+      const ids = rows.filter(row => row.kind !== "swimming").map(row => row.id);
+      const counts = ids.length ? await supabase.rpc("workout_history_counts", { p_sessions: ids }) : { data: [] };
+      if (revision !== historyRequest.current) return { data: null, error: null };
+      if (counts.error) return counts;
+      const bySession = new Map(counts.data.map(row => [row.session_id, row]));
+      const enriched = rows.map(row => ({ ...row, recorded: bySession.get(row.id)?.recorded || 0, targets: bySession.get(row.id)?.targets || 0 }));
+      setHistory((old) => page ? [...new Map([...old, ...enriched].map(row => [row.id, row])).values()] : enriched);
       setHasMore((result.data || []).length > 20);
     }
     return result;

@@ -169,3 +169,7 @@ function isoLocal(d) {
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
+
+export function rangeAverages(entries, dates) {
+  return { protein: average(weekSeries(entries, dates).map(day => day.protein)), calories: avgCaloriesPerActiveDay(entries, dates) };
+}

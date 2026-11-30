@@ -71,7 +71,10 @@ begin
     raise exception 'session set or template isolation failed';
   end if;
 
+  perform public.save_workout_set(gen_random_uuid(), v_new_item, 1, 'work', 10, 8, null, 0);
+  if (select recorded from public.workout_history_counts(array[v_session])) is distinct from 2 then raise exception 'history omitted extra set'; end if;
   perform set_config('request.jwt.claims','{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}',true);
+  if exists(select from public.workout_history_counts(array[v_session])) then raise exception 'history permissions'; end if;
   begin
     perform public.add_workout_session_exercise(v_session, gen_random_uuid(), gen_random_uuid(), v_values);
     raise exception 'other user accepted';

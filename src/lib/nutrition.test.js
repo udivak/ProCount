@@ -173,3 +173,12 @@ test("proteinSuggestion finds the closest one- or two-food match within 10g over
   assert.equal(proteinSuggestion(foods, 55), null);
   assert.equal(proteinSuggestion(foods, 0), null);
 });
+
+test("range averages include empty protein days and exclude water-only calorie days", async () => {
+  const { rangeAverages } = await import("./nutrition.js");
+  const dates = Array.from({length:28}, (_,i) => `2026-11-${String(i+1).padStart(2,"0")}`);
+  const entries = [{eaten_on:dates[0],protein_g:84,calories:400}, {eaten_on:dates[27],protein_g:56,calories:600},
+    {eaten_on:dates[25],entry_kind:"water",water_ml:700}];
+  assert.deepEqual(rangeAverages(entries, dates), {protein:5, calories:500});
+  assert.deepEqual(rangeAverages(entries, dates.slice(-7)), {protein:8, calories:600});
+});
