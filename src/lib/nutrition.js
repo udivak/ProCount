@@ -125,16 +125,46 @@ export function weeklyAverageSeries(entries, weeks) {
   });
 }
 
-// Mean calories per day with at least one entry, over the given dates.
-export function avgCaloriesPerActiveDay(entries, dates) {
-  const set = new Set(dates);
-  const byDay = {};
-  for (const e of entries) {
-    if (!set.has(e.eaten_on) || isWater(e)) continue;
-    byDay[e.eaten_on] = (byDay[e.eaten_on] || 0) + (Number(e.calories) || 0);
+// Same unrounded daily rows as the database summary, including empty dates.
+export function nutritionDays(entries, dates) {
+  const byDate = new Map(dates.map(date => [date, {
+    date, protein_g: 0, calories: 0, water_ml: 0, food_entries: 0, water_entries_count: 0,
+  }]));
+  for (const entry of entries) {
+    const day = byDate.get(entry.eaten_on);
+    if (!day) continue;
+    if (isWater(entry)) {
+      day.water_ml += Number(entry.water_ml) || 0;
+      day.water_entries_count++;
+    } else {
+      day.protein_g += Number(entry.protein_g) || 0;
+      day.calories += Number(entry.calories) || 0;
+      day.food_entries++;
+    }
   }
-  const vals = Object.values(byDay);
-  return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
+  return [...byDate.values()];
+}
+
+export function nutritionAverages(days) {
+  let protein = 0, calories = 0, water = 0, foodDays = 0, waterDays = 0;
+  for (const day of days) {
+    protein += Number(day.protein_g);
+    calories += Number(day.calories);
+    water += Number(day.water_ml);
+    if (day.food_entries > 0) foodDays++;
+    if (day.water_entries_count > 0) waterDays++;
+  }
+  return {
+    protein: days.length ? protein / days.length : 0,
+    water: days.length ? water / days.length : 0,
+    calories: foodDays ? calories / foodDays : 0,
+    foodDays, waterDays,
+  };
+}
+
+// Mean calories per day with at least one food entry, over the given dates.
+export function avgCaloriesPerActiveDay(entries, dates) {
+  return Math.round(nutritionAverages(nutritionDays(entries, dates)).calories);
 }
 
 export function average(values) {
@@ -171,5 +201,6 @@ function isoLocal(d) {
 }
 
 export function rangeAverages(entries, dates) {
-  return { protein: average(weekSeries(entries, dates).map(day => day.protein)), calories: avgCaloriesPerActiveDay(entries, dates) };
+  const { protein, calories } = nutritionAverages(nutritionDays(entries, dates));
+  return { protein: Math.round(protein), calories: Math.round(calories) };
 }

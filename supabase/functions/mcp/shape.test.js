@@ -100,3 +100,39 @@ test("exercise progress preserves set identities and measurement bases for work 
   assert.equal(assisted.load_unit, "kg_assistance");
   assert.equal(assisted.volume_kg, null);
 });
+
+test("nutrition uses the whole range for protein and water and food days for calories", () => {
+  const dates = dateRange("2026-10-21", "2026-10-24", 4);
+  const profile = shapeProfile(null, "2026-10-25");
+  const entries = [
+    { eaten_on: dates[0], protein_g: 40, calories: 350, food_id: "food-id", source: "saved" },
+    { eaten_on: dates[1], protein_g: 60, calories: 850 },
+    { eaten_on: dates[2], entry_kind: "water", water_ml: 800 },
+  ];
+  const detailed = shapeNutrition(entries, profile, dates, true, 0);
+  assert.deepEqual([
+    detailed.summary.range_days, detailed.summary.food_days, detailed.summary.water_days,
+    detailed.summary.avg_protein_g, detailed.summary.avg_water_ml, detailed.summary.avg_calories_per_logged_day,
+  ], [4, 2, 1, 25, 200, 600]);
+  assert.equal(detailed.days[0].meals[0].entries[0].food_id, "food-id");
+  assert.equal(detailed.days[2].water_entries_count, 1);
+  const dailyRows = [
+    { date: dates[0], protein_g: 40, calories: 350, food_entries: 1, water_entries_count: 0, water_ml: 0 },
+    { date: dates[1], protein_g: 60, calories: 850, food_entries: 1, water_entries_count: 0, water_ml: 0 },
+    { date: dates[2], protein_g: 0, calories: 0, food_entries: 0, water_entries_count: 1, water_ml: 800 },
+    { date: dates[3], protein_g: 0, calories: 0, food_entries: 0, water_entries_count: 0, water_ml: 0 },
+  ];
+  const summarized = shapeNutrition(dailyRows, profile, dates, false, 0);
+  assert.deepEqual(summarized.summary, detailed.summary);
+  const empty = shapeNutrition(dailyRows.slice(2), profile, dates.slice(2), false, 0);
+  assert.equal(empty.summary.food_days, 0);
+  assert.equal(empty.summary.avg_calories_per_logged_day, 0);
+});
+
+test("nutrition averages use raw daily values before rounding", () => {
+  const dates = dateRange("2026-10-21", "2026-10-24", 4);
+  const entries = dates.map((eaten_on, i) => ({ eaten_on, protein_g: i ? 0.04 : 0.14, calories: 0 }));
+  const result = shapeNutrition(entries, shapeProfile(null, dates.at(-1)), dates, true, 0);
+  assert.deepEqual(result.days.map(day => day.protein_g), [0.1, 0, 0, 0]);
+  assert.equal(result.summary.avg_protein_g, 0.1);
+});

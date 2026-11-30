@@ -1,8 +1,9 @@
 import { CHAT_ENTRY_FIELDS, sameChatContext, saveChatRows } from "./lib/chat.js";
 import { createRefreshGuard } from "./lib/refresh.js";
+import { readAll } from "./lib/pagination.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, FUNCTIONS_URL } from "./lib/supabase.js";
-import { todayLocal, lastNDates, shiftDate } from "./lib/date.js";
+import { todayLocal, shiftDate } from "./lib/date.js";
 import { gramsPerServing } from "./lib/nutrition.js";
 import { findExactFood, insertOrFind, nonNegativeNumber, saveLoggedFood } from "./lib/write.js";
 import { reconcileDeletedRow } from "./lib/delete.js";
@@ -20,6 +21,7 @@ export function useData(session) {
   const [waterGoal, setWaterGoalState] = useState(3000);
   const [name, setNameState] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [connectorPermissions, setConnectorPermissions] = useState([]);
   const loadConnectorPermissions = useCallback(async () => {
     const result = await supabase.rpc("connector_clients");
@@ -75,41 +77,49 @@ export function useData(session) {
       invalidateStreak();
     }
   };
-  useEffect(() => {
-    let alive = true;
-    const refresh = async () => {
-      if (document.visibilityState === "hidden") return;
-      invalidateStreak();
-      const current = refreshGuard.current.capture();
-      try {
-        const { data, error } = await supabase.from("entries").select("*").gte("eaten_on", lastNDates(RANGE_DAYS)[0]).order("created_at", { ascending: false });
-        if (alive && current() && !error) setEntries(data || []);
-      } catch { /* Keep the current rows when background refresh fails. */ }
-    };
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { alive = false; window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
-  }, [invalidateStreak]);
-
-  useEffect(() => {
-    let alive = true;
-    const since = lastNDates(RANGE_DAYS)[0];
-    (async () => {
-      const [e, f, p] = await Promise.all([
-        supabase.from("entries").select("*").gte("eaten_on", since).order("created_at", { ascending: false }),
-        supabase.from("foods").select("*").order("created_at", { ascending: false }),
+  const loadJournal = useCallback(async () => {
+    const current = refreshGuard.current.capture();
+    const since = shiftDate(today, 1 - RANGE_DAYS);
+    try {
+      const [nextEntries, nextFoods, profile] = await Promise.all([
+        readAll(() => supabase.from("entries").select("*").gte("eaten_on", since)
+          .order("created_at", { ascending: false }).order("id")),
+        readAll(() => supabase.from("foods").select("*").order("created_at", { ascending: false }).order("id")),
         supabase.from("profile").select("protein_goal_g, water_goal_ml, name").maybeSingle(),
       ]);
-      if (!alive) return;
-      setEntries(e.data || []);
-      setFoods(f.data || []);
-      if (p.data?.protein_goal_g > 0) setGoalState(Number(p.data.protein_goal_g));
-      if (p.data?.water_goal_ml > 0) setWaterGoalState(Number(p.data.water_goal_ml));
-      if (p.data?.name) setNameState(p.data.name);
-      setLoading(false);
-    })();
-    return () => { alive = false; };
-  }, []);
+      if (profile.error) throw profile.error;
+      if (!current()) return;
+      setEntries(nextEntries);
+      setFoods(nextFoods);
+      setGoalState(Number(profile.data?.protein_goal_g) > 0 ? Number(profile.data.protein_goal_g) : 160);
+      setWaterGoalState(Number(profile.data?.water_goal_ml) > 0 ? Number(profile.data.water_goal_ml) : 3000);
+      setNameState(profile.data?.name || "");
+      setLoadError(false);
+    } catch {
+      if (current()) setLoadError(true);
+    } finally {
+      if (current()) setLoading(false);
+    }
+  }, [today, session.user.id]);
+
+  const reloadJournal = useCallback(() => {
+    invalidateStreak();
+    return loadJournal();
+  }, [invalidateStreak, loadJournal]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "hidden") reloadJournal();
+    };
+    loadJournal();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      refreshGuard.current.capture();
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loadJournal, reloadJournal]);
 
   // date is the YYYY-MM-DD to log onto; defaults to today (retro entries pass a past day).
   const addEntry = useCallback(async (row, date) => {
@@ -372,10 +382,12 @@ export function useData(session) {
   }, [session.user.id]);
 
   return {
-    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, entries, foods, goal, waterGoal, name, today, proteinStreak, email: session.user.email,
+    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, loadError, reloadJournal, entries, foods, goal, waterGoal, name, today, proteinStreak, email: session.user.email,
     ...Object.fromEntries(Object.entries({ addQuick, addWater, addManual, addAi, addChatEntries, inspectChatRows, deleteEntry, updateEntryMeal, editFoodEntry, setGoal }).map(([key, operation]) =>
       [key, (...args) => mutateJournal(() => operation(...args))])),
-    readChatDays, sendNutritionChat, compressChatImage: compressToBase64, saveFood, deleteFood, setWaterGoal, setName, analyzePhoto, estimateFoodNutrition, estimateMealNutrition, signOut,
+    ...Object.fromEntries(Object.entries({ saveFood, deleteFood, setWaterGoal, setName }).map(([key, operation]) =>
+      [key, (...args) => refreshGuard.current.mutate(() => operation(...args))])),
+    readChatDays, sendNutritionChat, compressChatImage: compressToBase64, analyzePhoto, estimateFoodNutrition, estimateMealNutrition, signOut,
   };
 }
 

@@ -2,7 +2,7 @@
 // math from src/lib so the AI sees the same numbers as the PWA. No Supabase access
 // here → testable under `node --test` like the rest of src/lib.
 import {
-  CALORIE_GOAL, avgCaloriesPerActiveDay, dailyTotals, dailyWaterTotal, entriesByMeal,
+  CALORIE_GOAL, nutritionAverages, nutritionDays, entriesByMeal,
   gramsPerServing, proteinPer100g,
 } from "../../../src/lib/nutrition.js";
 import { shiftDate } from "../../../src/lib/date.js";
@@ -45,37 +45,52 @@ export function shapeProfile(row, today) {
 
 const shapeEntry = (e) => ({
   id: e.id,
+  ...(e.food_id && { food_id: e.food_id }),
   name: e.name, protein_g: round(e.protein_g), calories: Math.round(Number(e.calories) || 0),
   grams: e.grams == null ? null : round(e.grams), source: e.source,
 });
 
-export function shapeNutrition(entries, profile, dates, includeEntries, proteinStreak) {
+export function shapeNutrition(rows, profile, dates, includeEntries, proteinStreak) {
   const goal = profile.protein_goal_g;
-  const days = dates.map((date) => {
-    const totals = dailyTotals(entries, date);
+  const dailyRows = includeEntries ? nutritionDays(rows, dates) : rows;
+  const averages = nutritionAverages(dailyRows);
+  const entriesByDate = new Map();
+  if (includeEntries) {
+    for (const entry of rows) {
+      if (!entriesByDate.has(entry.eaten_on)) entriesByDate.set(entry.eaten_on, []);
+      entriesByDate.get(entry.eaten_on).push(entry);
+    }
+  }
+  const days = dailyRows.map((totals) => {
     const day = {
-      date,
-      protein_g: round(totals.protein),
+      date: totals.date,
+      protein_g: round(totals.protein_g),
       calories: Math.round(totals.calories),
-      water_ml: Math.round(dailyWaterTotal(entries, date)),
-      food_entries: totals.count,
-      protein_goal_met: totals.protein >= goal,
+      water_ml: Math.round(totals.water_ml),
+      food_entries: Number(totals.food_entries),
+      water_entries_count: Number(totals.water_entries_count),
+      protein_goal_met: Number(totals.protein_g) >= goal,
     };
     if (includeEntries) {
-      day.water_entries = entries.filter((e) => e.eaten_on === date && e.entry_kind === "water").map((e) => ({ id: e.id, water_ml: Number(e.water_ml) }));
-      day.meals = entriesByMeal(entries.filter((e) => e.eaten_on === date))
+      const entries = entriesByDate.get(day.date) || [];
+      day.water_entries = entries.filter((e) => e.entry_kind === "water").map((e) => ({ id: e.id, water_ml: Number(e.water_ml) }));
+      day.meals = entriesByMeal(entries)
         .map((m) => ({ meal: m.type, protein_g: round(m.protein), entries: m.entries.map(shapeEntry) }));
     }
     return day;
   });
-  const avg = (key) => round(days.reduce((sum, d) => sum + d[key], 0) / days.length);
   return {
     goals: { protein_g: goal, water_ml: profile.water_goal_ml, calories_kcal: profile.calorie_goal_kcal },
     summary: {
+      from: dates[0],
+      to: dates.at(-1),
       days: days.length,
-      avg_protein_g: avg("protein_g"),
-      avg_water_ml: avg("water_ml"),
-      avg_calories_per_logged_day: avgCaloriesPerActiveDay(entries, dates),
+      range_days: dates.length,
+      food_days: averages.foodDays,
+      water_days: averages.waterDays,
+      avg_protein_g: round(averages.protein),
+      avg_water_ml: round(averages.water),
+      avg_calories_per_logged_day: Math.round(averages.calories),
       days_protein_goal_met: days.filter((d) => d.protein_goal_met).length,
       protein_goal_basis: "current_goal",
       protein_streak_ending_to: proteinStreak,

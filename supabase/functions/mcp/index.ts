@@ -8,21 +8,11 @@ import {
   dateRange, shapeFood, shapeNutrition, shapePlan, shapeProfile, shapeProgress, shapeSessions, todayIn,
 } from "./shape.js";
 
+import { readAll } from "../../../src/lib/pagination.js";
 import { registerManagementTools, workoutImport } from "./management.ts";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const date = z.string().describe("Local date YYYY-MM-DD (Israel time)");
-
-// PostgREST caps responses at 1000 rows; page until a short page.
-async function readAll(build: () => any) {
-  const rows = [];
-  for (let page = 0; ; page++) {
-    const { data, error } = await build().range(page * 1000, page * 1000 + 999);
-    if (error) throw new Error(error.message);
-    rows.push(...data);
-    if (data.length < 1000) return rows;
-  }
-}
 
 async function one(query: any) {
   const { data, error } = await query;
@@ -52,7 +42,7 @@ function buildServer(supabase: any) {
     () => loadProfile(supabase));
 
   tool("get_nutrition",
-    "Daily protein (g), calories (kcal) and water (ml) for a date range, with a summary (averages, days the protein goal was met, protein streak ending at `to`, or yesterday when `to` is today and still below goal). Goal comparisons use the CURRENT goal; past goals are not stored. include_entries adds per-meal food entries (max 31 days).",
+    "Daily protein (g), calories (kcal) and water (ml) for a date range, with a summary (protein and water average across the full range, calories average across food days, days the protein goal was met, protein streak ending at `to`, or yesterday when `to` is today and still below goal). Goal comparisons use the CURRENT goal; past goals are not stored. include_entries adds per-meal food entries (max 31 days).",
     z.object({
       from: date, to: date,
       include_entries: z.boolean().default(false).describe("Include each day's food entries grouped by meal"),
@@ -60,14 +50,16 @@ function buildServer(supabase: any) {
     async ({ from, to, include_entries }) => {
       const dates = dateRange(from, to, include_entries ? 31 : 92);
       const today = todayIn();
-      const [profile, proteinStreak, entries] = await Promise.all([
+      const [profile, proteinStreak, rows] = await Promise.all([
         loadProfile(supabase, today),
         one(supabase.rpc("analytics_protein_streak", { p_to: to, p_today: today }, { get: true })),
-        readAll(() => supabase.from("entries")
-          .select("id, eaten_on, name, protein_g, calories, grams, source, meal_type, entry_kind, water_ml, created_at")
-          .gte("eaten_on", from).lte("eaten_on", to).order("eaten_on").order("created_at")),
+        include_entries
+          ? readAll(() => supabase.from("entries")
+            .select("id, food_id, eaten_on, name, protein_g, calories, grams, source, meal_type, entry_kind, water_ml, created_at")
+            .gte("eaten_on", from).lte("eaten_on", to).order("eaten_on").order("created_at").order("id"))
+          : one(supabase.rpc("analytics_nutrition_days", { p_from: from, p_to: to }, { get: true }).order("date")),
       ]);
-      return shapeNutrition(entries, profile, dates, include_entries, proteinStreak);
+      return shapeNutrition(rows, profile, dates, include_entries, proteinStreak);
     });
 
   tool("list_foods",
@@ -76,7 +68,7 @@ function buildServer(supabase: any) {
     async ({ query }) => {
       const pattern = query && `%${query.replace(/[\\%_]/g, (c: string) => `\\${c}`)}%`;
       const foods = await readAll(() => {
-        const q = supabase.from("foods").select("id, name, unit, protein_g, calories, default_qty").order("name");
+        const q = supabase.from("foods").select("id, name, unit, protein_g, calories, default_qty").order("name").order("id");
         return pattern ? q.ilike("name", pattern) : q;
       });
       return foods.map(shapeFood);
@@ -87,7 +79,7 @@ function buildServer(supabase: any) {
     z.object({ include_archived: z.boolean().default(false) }),
     async ({ include_archived }) => readAll(() => {
       const q = supabase.from("training_exercises")
-        .select("id, revision, name, muscle_group, equipment, load_mode, weight_basis, reps_basis, notes, archived_at").order("name");
+        .select("id, revision, name, muscle_group, equipment, load_mode, weight_basis, reps_basis, notes, archived_at").order("name").order("id");
       return include_archived ? q : q.is("archived_at", null);
     }));
 
@@ -109,7 +101,7 @@ function buildServer(supabase: any) {
       const sessions = await readAll(() => {
         const q = supabase.from("workout_sessions")
           .select("id, revision, template_id, performed_on, template_name, kind, status, partial, notes, created_at, workout_swim_details(duration_seconds, distance_m, pool_length_m, length_count, stroke), workout_session_exercises(id, revision, exercise_id, position, exercise_name, muscle_group, load_mode, weight_basis, reps_basis, status, target_sets, workout_sets(id, revision, position, kind, load_kg, reps, note))")
-          .gte("performed_on", from).lte("performed_on", to).order("performed_on").order("created_at");
+          .gte("performed_on", from).lte("performed_on", to).order("performed_on").order("created_at").order("id");
         return status === "all" ? q : q.eq("status", status);
       });
       return shapeSessions(sessions);
@@ -125,7 +117,8 @@ function buildServer(supabase: any) {
       dateRange(from, to, 366);
       // GET sends args as query params; omit the optional one rather than send "null".
       const args = { p_exercise_id: exercise_id, p_since: from, p_until: to, ...(template_id && { p_template_id: template_id }) };
-      const rows = await readAll(() => supabase.rpc("workout_progress", args, { get: true }));
+      const rows = await readAll(() => supabase.rpc("workout_progress", args, { get: true })
+        .order("performed_on").order("session_id").order("session_exercise_id").order("set_position").order("set_id"));
       return shapeProgress(rows);
     });
 
