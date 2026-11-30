@@ -41,6 +41,14 @@ export function parseSet(load, reps, mode) {
   return { load_kg: weight, reps: count };
 }
 
+export function confirmsWorkoutSet(row, values, expectedRevision) {
+  return Boolean(row && row.id === values.id && row.session_exercise_id === values.session_exercise_id &&
+    row.position === values.position && row.kind === values.kind && row.reps === values.reps &&
+    (row.note || null) === (values.note || null) &&
+    (row.load_kg == null ? null : Number(row.load_kg)) === values.load_kg &&
+    Number.isInteger(row.revision) && (expectedRevision ? row.revision === expectedRevision + 1 : row.revision > 0));
+}
+
 export function workoutVolume(sets, mode) {
   if (mode !== "external") return null;
   return sets.filter((set) => set.kind === "work" && set.load_kg != null)

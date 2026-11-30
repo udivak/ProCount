@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSet, workoutVolume, progressPoints, bestAtLoad, groupExercisesByMuscle, targetSetProgress, targetReps, workoutLoadLabel } from "./workout.js";
+import { parseSet, workoutVolume, progressPoints, bestAtLoad, groupExercisesByMuscle, targetSetProgress, targetReps, workoutLoadLabel, confirmsWorkoutSet } from "./workout.js";
+
+test("set confirmation requires matching payload and a committed revision", () => {
+  const values = { id: "set", session_exercise_id: "exercise", position: 0, kind: "work", load_kg: 12.5, reps: 8, note: "" };
+  const row = { ...values, load_kg: "12.5", note: null, revision: 1 };
+  assert.equal(confirmsWorkoutSet(row, values, 0), true);
+  assert.equal(confirmsWorkoutSet(row, values, 1), false);
+  assert.equal(confirmsWorkoutSet({ ...row, revision: 2 }, values, 1), true);
+  assert.equal(confirmsWorkoutSet({ ...row, revision: 3 }, values, 1), false);
+  assert.equal(confirmsWorkoutSet({ ...row, id: "another-set" }, values, 0), false);
+  assert.equal(confirmsWorkoutSet({ ...row, position: 1 }, values, 0), false);
+  assert.equal(confirmsWorkoutSet({ ...row, reps: 9 }, values, 0), false);
+  assert.equal(confirmsWorkoutSet(null, values, 0), false);
+});
 
 test("set instructions distinguish fixed reps, ranges, bodyweight and missing loads", () => {
   assert.deepEqual([

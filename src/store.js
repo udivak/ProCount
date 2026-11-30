@@ -7,6 +7,7 @@ import { gramsPerServing } from "./lib/nutrition.js";
 import { findExactFood, insertOrFind, nonNegativeNumber, saveLoggedFood } from "./lib/write.js";
 import { reconcileDeletedRow } from "./lib/delete.js";
 import { applyReturnedEntry, isValidEntryMealUpdate } from "./lib/meal.js";
+import { confirmsWorkoutSet } from "./lib/workout.js";
 
 export const RANGE_DAYS = 35; // enough for the 7-day chart + streak look-back; also the day-nav look-back
 
@@ -426,7 +427,7 @@ export function useWorkouts(session, enabled) {
       : { data: [], error: null };
     if (setsResult.error) return { error: setsResult.error };
     const next = { session: sessionResult.data, exercises, sets: setsResult.data || [], swim: swimResult.data };
-    setDetail(next);
+    setDetail((old) => old?.session.id === id && old.session.revision > next.session.revision ? old : next);
     return { data: next, error: null };
   };
 
@@ -443,12 +444,62 @@ export function useWorkouts(session, enabled) {
   };
 
   const saveSet = async (values, current = null) => {
-    const result = await supabase.rpc("save_workout_set", {
-      p_id: values.id, p_session_exercise_id: values.session_exercise_id,
-      p_position: values.position, p_kind: values.kind, p_load_kg: values.load_kg,
-      p_reps: values.reps, p_note: values.note || null, p_expected_revision: current?.revision || 0,
+    const revision = current?.revision || 0;
+    const confirm = (row) => confirmsWorkoutSet(row, values, revision);
+    let result;
+    try {
+      result = await supabase.rpc("save_workout_set", {
+        p_id: values.id, p_session_exercise_id: values.session_exercise_id,
+        p_position: values.position, p_kind: values.kind, p_load_kg: values.load_kg,
+        p_reps: values.reps, p_note: values.note || null, p_expected_revision: revision,
+      });
+    } catch (error) { result = { error }; }
+    if (result.error || !confirm(result.data)) {
+      const readback = await supabase.from("workout_sets").select("*").eq("id", values.id)
+        .eq("session_exercise_id", values.session_exercise_id).eq("position", values.position).maybeSingle();
+      if (readback.error || !confirm(readback.data)) {
+        return { data: null, error: result.error || readback.error || new Error("set_conflict") };
+      }
+      result = readback;
+    }
+    const row = result.data;
+    setDetail((old) => {
+      if (!old?.exercises.some((item) => item.id === row.session_exercise_id) ||
+        old.sets.some((set) => set.id === row.id && set.revision > row.revision)) return old;
+      const sets = old.sets.filter((set) => set.id !== row.id &&
+        !(set.session_exercise_id === row.session_exercise_id && set.position === row.position));
+      return { ...old, sets: [...sets, row].sort((a, b) => a.position - b.position) };
     });
-    if (result.data) setDetail((old) => old && ({ ...old, sets: [...old.sets.filter((set) => set.id !== result.data.id), result.data].sort((a, b) => a.position - b.position) }));
+    return result;
+  };
+
+  const addSessionExercise = async ({ sessionId, itemId, exerciseId, newExercise }) => {
+    const result = await supabase.rpc("add_workout_session_exercise", {
+      p_session_id: sessionId, p_item_id: itemId, p_exercise_id: exerciseId, p_new_exercise: newExercise,
+    });
+    if (result.error) return result;
+    const { session: updated, item, exercise } = result.data || {};
+    if (updated?.id !== sessionId || item?.id !== itemId || item.session_id !== sessionId ||
+      item.exercise_id !== exerciseId || exercise?.id !== exerciseId) {
+      return { data: null, error: new Error("unconfirmed_exercise") };
+    }
+    setDetail((old) => {
+      if (old?.session.id !== sessionId) return old;
+      const current = old.exercises.find((row) => row.id === itemId);
+      const exercises = current?.revision >= item.revision ? old.exercises
+        : [...old.exercises.filter((row) => row.id !== itemId), item].sort((a, b) => a.position - b.position);
+      return { ...old, session: old.session.revision > updated.revision ? old.session : updated, exercises };
+    });
+    setCatalog((old) => {
+      const current = old.exercises.find((row) => row.id === exerciseId);
+      const exercises = current?.revision >= exercise.revision ? old.exercises
+        : [...old.exercises.filter((row) => row.id !== exerciseId), exercise].sort((a, b) => a.name.localeCompare(b.name, "he"));
+      let open = old.open;
+      if (open?.id === sessionId && open.revision <= updated.revision) {
+        open = updated.status === "in_progress" ? updated : null;
+      }
+      return { ...old, open, exercises };
+    });
     return result;
   };
 
@@ -565,7 +616,7 @@ export function useWorkouts(session, enabled) {
   return { ...catalog, detail, history, hasMore, progress, consistency, loading, error, userId: session.user.id,
     loadCatalog, saveExercise, archiveExercise, saveTemplate, archiveTemplate,
     swimProgress, saveSwim, findSwimOnDate, loadSwimProgress,
-    loadSession, startSession, saveSet, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
+    loadSession, startSession, saveSet, addSessionExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
 }
 
 function compressToBase64(file, max = 1024, quality = 0.8) {

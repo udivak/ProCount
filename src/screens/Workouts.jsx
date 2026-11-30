@@ -3,6 +3,7 @@ import { todayLocal } from "../lib/date.js";
 import { bestAtLoad, progressPoints, progressSince, groupExercisesByMuscle, targetReps, workoutLoadLabel } from "../lib/workout.js";
 import WorkoutSession from "./WorkoutSession.jsx";
 import WorkoutMuscleGroups from "./WorkoutMuscleGroups.jsx";
+import WorkoutExerciseFields, { blankExercise } from "./WorkoutExerciseFields.jsx";
 import SwimmingSession from "./SwimmingSession.jsx";
 import SwimmingProgress from "./SwimmingProgress.jsx";
 import { swimLabel, SWIM_STROKES } from "../lib/swimming.js";
@@ -13,7 +14,6 @@ const button = { minHeight: 44, border: "1px solid #39e6b2", borderRadius: 12, b
 const quiet = { ...button, background: "#17231e", color: "#8ff0ce", borderColor: "#315747" };
 const muted = { color: "#8a9994", fontSize: 13 };
 const setCell = { padding: "10px 6px", borderBottom: "1px solid #27302c", textAlign: "center", fontVariantNumeric: "tabular-nums" };
-const blankExercise = () => ({ id: crypto.randomUUID(), name: "", muscle_group: "", equipment: "", load_mode: "external", weight_basis: "total", reps_basis: "total", notes: "" });
 const blankTemplate = (position) => ({ id: crypto.randomUUID(), name: "", position, preferred_day: null, items: [] });
 const defaultTargets = () => [{ load_kg: null, reps_min: 8, reps_max: 8 }];
 
@@ -171,10 +171,12 @@ export default function Workouts({ data, onConfirm }) {
           <label style={{ ...muted, display: "block", marginTop: 16 }}>תאריך האימון<input type="date" value={date} onChange={(event) => setDate(event.target.value)} max={todayLocal()} style={{ ...input, marginTop: 5 }} /></label>
           <button style={{ ...button, width: "100%", marginTop: 10 }} disabled={busy || !date || !selectedItems.length} onClick={start}>התחל אימון</button>
         </div>
-        <WorkoutMuscleGroups key={selected.id} groups={groupExercisesByMuscle(selectedItems, (item) => data.exercises.find((exercise) => exercise.id === item.exercise_id)?.muscle_group)} renderExercise={(item) => {
+        <WorkoutMuscleGroups key={selected.id} groups={groupExercisesByMuscle(selectedItems, (item) => data.exercises.find((exercise) => exercise.id === item.exercise_id)?.muscle_group)}
+          renderHeading={(item) => <span>{data.exercises.find((exercise) => exercise.id === item.exercise_id)?.name || "תרגיל בארכיון"}</span>}
+          renderExercise={(item) => {
           const exercise = data.exercises.find((entry) => entry.id === item.exercise_id);
           const prior = last[item.id];
-          return <div key={item.id} style={card}><strong>{exercise?.name || "תרגיל בארכיון"}</strong><div style={muted}>{item.target_sets.length} סטים · מנוחה {item.rest_seconds} שניות בין הסטים</div>
+          return <div><div style={muted}>{item.target_sets.length} סטים · מנוחה {item.rest_seconds} שניות בין הסטים</div>
             <table aria-label={`סטים מתוכננים: ${exercise?.name || "תרגיל בארכיון"}`} style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", marginBlock: 12 }}>
               <thead><tr><th scope="col" style={{ ...setCell, ...muted, width: "20%" }}>סט</th><th scope="col" style={{ ...setCell, ...muted }}>ק״ג{exercise?.load_mode === "assisted" ? " סיוע" : ""}{exercise?.weight_basis === "per_hand" ? " לכל יד" : ""}</th><th scope="col" style={{ ...setCell, ...muted }}>חזרות{exercise?.reps_basis === "per_side" ? " לכל צד" : ""}</th></tr></thead>
               <tbody>{item.target_sets.map((target, index) => <tr key={index}><th scope="row" style={{ ...setCell, color: "#8ff0ce" }}>{index + 1}</th><td style={setCell}><bdi>{workoutLoadLabel(target.load_kg, exercise?.load_mode)}</bdi></td><td style={setCell}><bdi dir="ltr">{targetReps(target)}</bdi></td></tr>)}</tbody>
@@ -246,10 +248,7 @@ export default function Workouts({ data, onConfirm }) {
     {exerciseEditor && <div role="dialog" aria-modal="true" aria-label="עריכת תרגיל" style={{ ...card, position: "fixed", inset: "8% max(12px, calc((100vw - 456px)/2)) 8%", zIndex: 50, overflowY: "auto", boxShadow: "0 0 0 100vmax rgba(0,0,0,.7)" }}>
       <h2 style={{ marginTop: 0 }}>{exerciseEditor.current ? "עריכת תרגיל" : "תרגיל חדש"}</h2>
       {message && <div role="status" style={{ color: "#fb8b91" }}>{message}</div>}
-      {[["name", "שם התרגיל"], ["muscle_group", "קבוצת שרירים"], ["equipment", "ציוד"], ["notes", "דגשים"]].map(([key, label]) => <label key={key} style={{ ...muted, display: "block", marginBottom: 11 }}>{label}<input style={input} value={exerciseEditor[key] || ""} onChange={(event) => setExerciseEditor((old) => ({ ...old, [key]: event.target.value }))} /></label>)}
-      <label style={{ ...muted, display: "block", marginBottom: 11 }}>סוג עומס<select style={input} value={exerciseEditor.load_mode} onChange={(event) => setExerciseEditor((old) => ({ ...old, load_mode: event.target.value }))}><option value="external">משקל חיצוני</option><option value="bodyweight">משקל גוף</option><option value="assisted">סיוע</option></select></label>
-      <label style={{ ...muted, display: "block", marginBottom: 11 }}>המשקל נרשם<select style={input} value={exerciseEditor.weight_basis} onChange={(event) => setExerciseEditor((old) => ({ ...old, weight_basis: event.target.value }))}><option value="total">בסך הכול</option><option value="per_hand">לכל יד</option></select></label>
-      <label style={{ ...muted, display: "block", marginBottom: 11 }}>החזרות נרשמות<select style={input} value={exerciseEditor.reps_basis} onChange={(event) => setExerciseEditor((old) => ({ ...old, reps_basis: event.target.value }))}><option value="total">בסך הכול</option><option value="per_side">לכל צד</option></select></label>
+      <WorkoutExerciseFields value={exerciseEditor} onChange={(patch) => setExerciseEditor((old) => ({ ...old, ...patch }))} />
       <div style={{ display: "flex", gap: 8 }}><button style={button} disabled={busy} onClick={saveExercise}>שמור</button><button style={quiet} onClick={() => setExerciseEditor(null)}>סגור</button></div>
       {exerciseEditor.current && <button style={{ ...quiet, color: "#fb8b91", marginTop: 16 }} onClick={() => onConfirm({ title: "העברת תרגיל לארכיון", body: "התיעוד הקודם יישאר זמין בהיסטוריה.", confirmLabel: "העבר לארכיון", onConfirm: async () => { const result = await data.archiveExercise(exerciseEditor.current); if (!result.error) setExerciseEditor(null); return result.error ? "הפעולה נכשלה" : ""; } })}>העבר לארכיון</button>}
     </div>}
