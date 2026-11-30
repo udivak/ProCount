@@ -86,3 +86,13 @@ test("target progress counts saved target positions once, excluding extras and s
   assert.deepEqual(targetSetProgress(exercises, []), { saved: 0, total: 5, skipped: 1 });
   assert.deepEqual(targetSetProgress([], sets), { saved: 0, total: 0, skipped: 0 });
 });
+
+test("resume uses the newest compatible draft, including extra sets, then follows session order", async () => {
+  const { workoutFocus } = await import("./workout.js");
+  const exercises = ["chest", "back", "fly"].map((id, position) => ({ id, position, target_sets: [{}] }));
+  const sets = [{ session_exercise_id: "chest", position: 0, revision: 2 }];
+  const drafts = [{ exerciseId: "chest", position: 0, baseRevision: 1, updated: 3 },
+    { exerciseId: "fly", position: 1, baseRevision: 0 }];
+  assert.deepEqual(workoutFocus(exercises, sets, drafts), { exerciseId: "fly", position: 1 });
+  assert.deepEqual(workoutFocus(exercises, sets, drafts.slice(0, 1)), { exerciseId: "back", position: 0 });
+});

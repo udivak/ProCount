@@ -80,3 +80,18 @@ export function bestAtLoad(points, load) {
     .filter((set) => String(set.load_kg ?? "") === String(load ?? ""))
     .reduce((best, set) => !best || set.reps > best.reps ? set : best, null);
 }
+
+export function workoutFocus(exercises, sets, drafts = []) {
+  const ordered = [...exercises].sort((a, b) => a.position - b.position).filter(item => item.status !== "skipped");
+  for (const draft of [...drafts].sort((a, b) => (b.updated || 0) - (a.updated || 0))) {
+    if (!ordered.some(item => item.id === draft.exerciseId) || !Number.isInteger(draft.position) || draft.position < 0) continue;
+    const saved = sets.find(set => set.session_exercise_id === draft.exerciseId && set.position === draft.position);
+    if (draft.baseRevision === (saved?.revision || 0)) return { exerciseId: draft.exerciseId, position: draft.position };
+  }
+  for (const item of ordered) {
+    for (let position = 0; position < Math.max(1, item.target_sets.length); position++) {
+      if (!sets.some(set => set.session_exercise_id === item.id && set.position === position)) return { exerciseId: item.id, position };
+    }
+  }
+  return null;
+}

@@ -156,21 +156,24 @@ export default function Workouts({ data, onConfirm }) {
     {data.loading && <div role="status" style={muted}>טוען אימונים…</div>}
 
     {view === "plan" && !data.error && <>
-      <button disabled={busy} style={{ ...card, borderColor: "#315747", color: "#f4f7f6", textAlign: "right", cursor: "pointer", minHeight: 92, fontFamily: "Heebo, sans-serif" }} onClick={() => { setSwimDetail(null); setSwimEditorKey((k) => k + 1); setView("swimming"); }}>
-        <strong style={{ color: "#39e6b2", fontSize: 22 }}>שחייה בבריכה</strong><div style={{ ...muted, marginTop: 4 }}>תיעוד אחרי האימון · זמן, מרחק וסגנון</div>
-      </button>
-      {data.open && <button style={button} onClick={() => openSession(data.open.id)}>המשך אימון פתוח: {data.open.template_name}</button>}
+      {data.open && <button style={button} onClick={() => openSession(data.open.id)}>המשך אימון · {data.open.template_name}</button>}
       <div style={{ display: "flex", gap: 7, overflowX: "auto" }}>
         {strengthTemplates.map((template) => <button key={template.id} onClick={() => setTemplateId(template.id)} aria-pressed={selected?.id === template.id}
           style={selected?.id === template.id ? button : quiet}>{template.name}</button>)}
         <button style={quiet} onClick={() => editTemplate(null)}>+ אימון</button>
       </div>
+      {!selected && <button disabled={busy} style={{ ...card, borderColor: "#315747", color: "#f4f7f6", textAlign: "right", cursor: "pointer", minHeight: 92, fontFamily: "Heebo, sans-serif" }} onClick={() => { setSwimDetail(null); setSwimEditorKey((k) => k + 1); setView("swimming"); }}>
+        <strong style={{ color: "#39e6b2", fontSize: 22 }}>שחייה בבריכה</strong><div style={{ ...muted, marginTop: 4 }}>תיעוד אחרי האימון · זמן, מרחק וסגנון</div>
+      </button>}
       {selected ? <>
         <div style={{ ...card, borderColor: "#315747" }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}><div><strong style={{ fontSize: 20 }}>{selected.name}</strong><div style={muted}>{selectedItems.length} תרגילים · צפייה אינה מתחילה אימון</div></div><button style={quiet} onClick={() => editTemplate(selected)}>ערוך</button></div>
           <label style={{ ...muted, display: "block", marginTop: 16 }}>תאריך האימון<input type="date" value={date} onChange={(event) => setDate(event.target.value)} max={todayLocal()} style={{ ...input, marginTop: 5 }} /></label>
-          <button style={{ ...button, width: "100%", marginTop: 10 }} disabled={busy || !date || !selectedItems.length} onClick={start}>התחל אימון</button>
+          {!data.open && <button style={{ ...button, width: "100%", marginTop: 10 }} disabled={busy || !date || !selectedItems.length} onClick={start}>התחל אימון</button>}
         </div>
+      <button disabled={busy} style={{ ...card, borderColor: "#315747", color: "#f4f7f6", textAlign: "right", cursor: "pointer", minHeight: 92, fontFamily: "Heebo, sans-serif" }} onClick={() => { setSwimDetail(null); setSwimEditorKey((k) => k + 1); setView("swimming"); }}>
+        <strong style={{ color: "#39e6b2", fontSize: 22 }}>שחייה בבריכה</strong><div style={{ ...muted, marginTop: 4 }}>תיעוד אחרי האימון · זמן, מרחק וסגנון</div>
+      </button>
         <WorkoutMuscleGroups key={selected.id} groups={groupExercisesByMuscle(selectedItems, (item) => data.exercises.find((exercise) => exercise.id === item.exercise_id)?.muscle_group)}
           renderHeading={(item) => <span>{data.exercises.find((exercise) => exercise.id === item.exercise_id)?.name || "תרגיל בארכיון"}</span>}
           renderExercise={(item) => {
