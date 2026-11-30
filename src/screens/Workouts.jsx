@@ -193,8 +193,8 @@ export default function Workouts({ data, onConfirm }) {
       <button style={quiet} onClick={() => setExerciseEditor(blankExercise())}>+ תרגיל אישי</button>
     </>}
 
-    {view === "session" && data.detail && <WorkoutSession key={data.detail.session.id} data={data} busy={busy} run={run} onBack={() => setView(data.detail.session.status === "completed" ? "history" : "plan")}
-      onFinish={async (partial) => { const result = await run(() => data.finishSession(data.detail.session, partial), "האימון נשמר"); if (!result?.error) { localStorage.removeItem(`workout-timer:${data.userId}:${data.detail.session.id}`); await data.loadHistory(0); setView("history"); } }} />}
+    {view === "session" && data.detail && <WorkoutSession key={data.detail.session.id} data={data} busy={busy} run={run} onConfirm={onConfirm} onBack={() => setView(data.detail.session.status === "completed" ? "history" : "plan")}
+      onFinish={async (partial) => { const result = await run(() => data.finishSession(data.detail.session, partial), "האימון נשמר"); if (!result?.error) { localStorage.removeItem(`workout-timer:${data.userId}:${data.detail.session.id}`); await data.loadHistory(0); setView("history"); } else return "סיום האימון נכשל. נסה שוב."; }} />}
 
     {view === "swimming" && <SwimmingSession key={`${swimDetail?.session.id || "new"}-${swimEditorKey}`} detail={swimDetail} userId={data.userId}
       onSave={data.saveSwim} onFindExisting={data.findSwimOnDate} onOpenExisting={openSession} onReload={openSession} onConfirm={onConfirm}

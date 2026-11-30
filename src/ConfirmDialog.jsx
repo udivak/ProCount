@@ -3,7 +3,7 @@ import { withSubmissionLock } from "./lib/submission.js";
 
 // Centered confirm dialog — guards destructive actions (entry / food delete). Matches the
 // app's dark RTL modal language (backdrop + card), using the existing `pop` animation.
-export default function ConfirmDialog({ title, body, confirmLabel = "מחק", onConfirm, onCancel }) {
+export default function ConfirmDialog({ title, body, confirmLabel = "מחק", cancelLabel = "ביטול", onConfirm, onCancel }) {
   const confirmLock = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
@@ -16,7 +16,7 @@ export default function ConfirmDialog({ title, body, confirmLabel = "מחק", on
       const message = await onConfirm();
       if (message) setError(message);
     } catch {
-      setError("לא ניתן להשלים את המחיקה כרגע. נסה שוב.");
+      setError("לא ניתן להשלים את הפעולה כרגע. נסה שוב.");
     } finally {
       setConfirming(false);
     }
@@ -38,10 +38,10 @@ export default function ConfirmDialog({ title, body, confirmLabel = "מחק", on
         {error && <div role="alert" style={{ color: "#fb7185", fontSize: 13, fontWeight: 700, marginBottom: 16, lineHeight: 1.45 }}>{error}</div>}
         <div style={{ display: "flex", gap: 10 }}>
           <button ref={cancelRef} disabled={confirming} onClick={cancel} style={{ minHeight: 48, flex: 1, border: "1px solid #333c38", fontFamily: "inherit", background: "#202521", color: "#d5ddda", fontSize: 15, fontWeight: 700, padding: 13, borderRadius: 13, cursor: confirming ? "not-allowed" : "pointer", opacity: confirming ? .45 : 1 }}>
-            ביטול
+            {cancelLabel}
           </button>
           <button disabled={confirming} onClick={confirm} style={{ minHeight: 48, flex: 1, border: "none", fontFamily: "inherit", background: "#fb5d67", color: "#39080c", fontSize: 15, fontWeight: 900, padding: 13, borderRadius: 13, cursor: confirming ? "not-allowed" : "pointer", opacity: confirming ? .6 : 1 }}>
-            {confirming ? "מוחק..." : confirmLabel}
+            {confirming ? "מבצע…" : confirmLabel}
           </button>
         </div>
       </div>

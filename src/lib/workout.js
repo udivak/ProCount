@@ -95,3 +95,15 @@ export function workoutFocus(exercises, sets, drafts = []) {
   }
   return null;
 }
+
+export function finishCounts(exercises, sets) {
+  let total = 0, saved = 0, skipped = 0;
+  for (const item of exercises) {
+    const count = Math.max(item.target_sets.length, 1);
+    const recorded = sets.filter(set => set.session_exercise_id === item.id && set.position < count).length;
+    total += count;
+    saved += recorded;
+    if (item.status === "skipped") skipped += count - recorded;
+  }
+  return { total, saved, skipped, remaining: total - saved - skipped };
+}

@@ -96,3 +96,9 @@ test("resume uses the newest compatible draft, including extra sets, then follow
   assert.deepEqual(workoutFocus(exercises, sets, drafts), { exerciseId: "fly", position: 1 });
   assert.deepEqual(workoutFocus(exercises, sets, drafts.slice(0, 1)), { exerciseId: "back", position: 0 });
 });
+
+test("partial finish counts saved targets on skipped exercises and excludes extra sets", async () => {
+  const { finishCounts } = await import("./workout.js");
+  assert.deepEqual(finishCounts([{id:"a", target_sets:[{},{}], status:"skipped"}, {id:"b", target_sets:[{}]}],
+    [{session_exercise_id:"a", position:0}, {session_exercise_id:"a", position:2}]), {saved:1, skipped:1, remaining:1, total:3});
+});

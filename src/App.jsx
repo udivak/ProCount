@@ -705,7 +705,7 @@ export default function App({ session }) {
         return result;
       }} />}
 
-      {confirm && <ConfirmDialog title={confirm.title} body={confirm.body} confirmLabel={confirm.confirmLabel}
+      {confirm && <ConfirmDialog title={confirm.title} body={confirm.body} confirmLabel={confirm.confirmLabel} cancelLabel={confirm.cancelLabel}
         onConfirm={async () => {
           const error = await confirm.onConfirm();
           if (error) return error;
