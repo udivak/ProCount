@@ -28,7 +28,7 @@ export default function Trends({ goal, streak, avg, bars, goalY, calAvg, heading
       <div className="trend-summary-grid">
         <section className="trend-stat trend-stat-hot">
           <span className="trend-stat-icon protein"><Flame size={20} /></span>
-          <div><span>רצף</span><strong>{streak}</strong><small>ימים ביעד</small></div>
+          <div><span>רצף</span><strong>{streak ?? "—"}</strong><small>ימים לפי היעד הנוכחי</small></div>
         </section>
         <section className="trend-stat">
           <span className="trend-stat-icon calories"><Flame size={20} /></span>

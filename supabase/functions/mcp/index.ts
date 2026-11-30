@@ -30,9 +30,9 @@ async function one(query: any) {
   return data;
 }
 
-const loadProfile = async (supabase: any) => shapeProfile(
+const loadProfile = async (supabase: any, today = todayIn()) => shapeProfile(
   await one(supabase.from("profile").select("name, protein_goal_g, water_goal_ml, workout_goal_weekly").maybeSingle()),
-  todayIn(),
+  today,
 );
 
 function buildServer(supabase: any) {
@@ -52,20 +52,22 @@ function buildServer(supabase: any) {
     () => loadProfile(supabase));
 
   tool("get_nutrition",
-    "Daily protein (g), calories (kcal) and water (ml) for a date range, with a summary (averages, days the protein goal was met, protein streak ending at `to`). Goal comparisons use the CURRENT goal; past goals are not stored. include_entries adds per-meal food entries (max 31 days).",
+    "Daily protein (g), calories (kcal) and water (ml) for a date range, with a summary (averages, days the protein goal was met, protein streak ending at `to`, or yesterday when `to` is today and still below goal). Goal comparisons use the CURRENT goal; past goals are not stored. include_entries adds per-meal food entries (max 31 days).",
     z.object({
       from: date, to: date,
       include_entries: z.boolean().default(false).describe("Include each day's food entries grouped by meal"),
     }),
     async ({ from, to, include_entries }) => {
       const dates = dateRange(from, to, include_entries ? 31 : 92);
-      const [profile, entries] = await Promise.all([
-        loadProfile(supabase),
+      const today = todayIn();
+      const [profile, proteinStreak, entries] = await Promise.all([
+        loadProfile(supabase, today),
+        one(supabase.rpc("analytics_protein_streak", { p_to: to, p_today: today }, { get: true })),
         readAll(() => supabase.from("entries")
           .select("id, eaten_on, name, protein_g, calories, grams, source, meal_type, entry_kind, water_ml, created_at")
           .gte("eaten_on", from).lte("eaten_on", to).order("eaten_on").order("created_at")),
       ]);
-      return shapeNutrition(entries, profile, dates, include_entries);
+      return shapeNutrition(entries, profile, dates, include_entries, proteinStreak);
     });
 
   tool("list_foods",
@@ -114,7 +116,7 @@ function buildServer(supabase: any) {
     });
 
   tool("get_exercise_progress",
-    "Completed-session history for one exercise over a date range (max 366 days): per session the sets, heaviest work set, and volume. Get exercise_id from list_exercises or get_workout_plan.",
+    "Completed-session history for one exercise over a date range (max 366 days): per session the sets, heaviest work set, and volume. Assisted load is kilograms of assistance. External volume is reported load multiplied by reported repetitions across work sets, with no per-hand or per-side multiplier. Get exercise_id from list_exercises or get_workout_plan.",
     z.object({
       exercise_id: z.string().uuid(), from: date, to: date,
       template_id: z.string().uuid().optional().describe("Limit to one workout of the plan"),

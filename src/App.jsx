@@ -2,7 +2,7 @@ import { mealWeight, parseMealItems } from "./lib/mealEstimate.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData, useWorkouts, RANGE_DAYS } from "./store.js";
 import { headerDate, lastNDates, lastNWeeks, weekdayLabel, weekRangeLabel, shiftDate, dayLabel, greeting } from "./lib/date.js";
-import { CALORIE_GOAL, calorieBalance, dailyTotals, dailyWaterTotal, remainingProtein, pct, dailyPace, streak, proteinByDay, weekSeries, weeklyAverageSeries, rangeAverages, entriesByMeal, proteinSuggestion } from "./lib/nutrition.js";
+import { CALORIE_GOAL, calorieBalance, dailyTotals, dailyWaterTotal, remainingProtein, pct, dailyPace, weekSeries, weeklyAverageSeries, rangeAverages, entriesByMeal, proteinSuggestion } from "./lib/nutrition.js";
 import { acquireRequestLock, captureFoodEstimateRequest, capturePhotoRequest, captureRequestRevision, clearRequestLock, releaseRequestLock } from "./lib/request.js";
 import { withSubmissionLock } from "./lib/submission.js";
 import { foodUndoTarget } from "./lib/delete.js";
@@ -273,7 +273,6 @@ export default function App({ session }) {
       heading,
       goalY: Math.round((Math.min(goal, SCALE) / SCALE) * CHART_H),
       avg: averages.protein,
-      streak: streak(proteinByDay(entries), goal),
       calAvg: averages.calories.toLocaleString(),
       foodVm,
       // Local estimate only; the server enforces the UTC daily analysis limit.
@@ -666,7 +665,7 @@ export default function App({ session }) {
       <div ref={appScrollRef} className="pc-scroll app-scroll" style={{ flex: 1, overflowY: "auto" }}>
         {screen === "today" && <Today totals={vm.totals} goal={goal} progress={vm.proteinProgress} remaining={vm.remaining} pace={vm.pace} calorieProgress={vm.calorieProgress} calorieIntake={vm.calorieIntake} calorieGoal={CALORIE_GOAL} calorieBalance={vm.calorieBalance} waterMl={vm.waterMl} waterEntries={vm.waterEntries} waterLogKey={selectedDay} waterGoal={waterGoal} onAddWater={addWater} waterAdding={waterAdding} waterUndo={waterUndo?.date === selectedDay ? waterUndo : null} onUndoWater={undoWater} waterError={waterError} mealGroups={vm.mealGroups} suggestion={vm.suggestion} onSuggest={() => setSuggested({ date: selectedDay,
           rows: vm.suggestion.foods.map(food => ({id:crypto.randomUUID(), food, qty:1, meal:resolveAddedMeal(defaultMealType(), food, learnedSnacks)})) })} onAdd={openAdd} onDelete={requestEntryDelete} onSelect={openEntryDetail} dayLabel={dayLabel(selectedDay, today)} isToday={selectedDay === today} onToday={() => setSelectedDay(today)} onPrev={prevDay} onNext={nextDay} canPrev={canPrev} canNext={canNext} />}
-        {screen === "trends" && <Trends goal={goal} streak={vm.streak} avg={vm.avg} bars={vm.bars} goalY={vm.goalY} calAvg={vm.calAvg} heading={vm.heading} range={chartRange} onRange={setChartRange} />}
+        {screen === "trends" && <Trends goal={goal} streak={data.proteinStreak} avg={vm.avg} bars={vm.bars} goalY={vm.goalY} calAvg={vm.calAvg} heading={vm.heading} range={chartRange} onRange={setChartRange} />}
         {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}
         {screen === "mealPlan" && <MealPlan />}
         {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} />}

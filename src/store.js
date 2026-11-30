@@ -9,7 +9,7 @@ import { reconcileDeletedRow } from "./lib/delete.js";
 import { applyReturnedEntry, isValidEntryMealUpdate } from "./lib/meal.js";
 import { confirmsWorkoutSet } from "./lib/workout.js";
 
-export const RANGE_DAYS = 35; // enough for the 7-day chart + streak look-back; also the day-nav look-back
+export const RANGE_DAYS = 35; // trends and day navigation
 
 // Central data layer: loads entries/foods/goal for the signed-in user and exposes
 // mutations. Entry and food inserts return their explicit database outcome.
@@ -33,10 +33,53 @@ export function useData(session) {
   };
   useEffect(() => { loadConnectorPermissions(); }, [loadConnectorPermissions]);
   const refreshGuard = useRef(createRefreshGuard());
+  const streakGuard = useRef(createRefreshGuard());
+  const [today, setToday] = useState(todayLocal);
+  const [proteinStreak, setProteinStreak] = useState(null);
+  const [streakRevision, refreshStreak] = useState(0);
+  const invalidateStreak = useCallback(() => refreshStreak((revision) => revision + 1), []);
+
+  useEffect(() => {
+    let timer;
+    const syncDate = () => {
+      clearTimeout(timer);
+      const midnight = new Date();
+      setToday(todayLocal(midnight));
+      midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(syncDate, Math.max(1, midnight.getTime() - Date.now()));
+    };
+    syncDate();
+    window.addEventListener("focus", syncDate);
+    document.addEventListener("visibilitychange", syncDate);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", syncDate);
+      document.removeEventListener("visibilitychange", syncDate);
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const current = streakGuard.current.capture();
+    supabase.rpc("analytics_protein_streak", { p_to: today, p_today: today }, { get: true })
+      .then(({ data, error }) => {
+        if (alive && current()) setProteinStreak(error ? null : data);
+      });
+    return () => { alive = false; };
+  }, [today, streakRevision, session.user.id]);
+
+  const mutateJournal = async (operation) => {
+    try {
+      return await streakGuard.current.mutate(() => refreshGuard.current.mutate(operation));
+    } finally {
+      invalidateStreak();
+    }
+  };
   useEffect(() => {
     let alive = true;
     const refresh = async () => {
       if (document.visibilityState === "hidden") return;
+      invalidateStreak();
       const current = refreshGuard.current.capture();
       try {
         const { data, error } = await supabase.from("entries").select("*").gte("eaten_on", lastNDates(RANGE_DAYS)[0]).order("created_at", { ascending: false });
@@ -46,8 +89,7 @@ export function useData(session) {
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => { alive = false; window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
-  }, []);
-  const today = todayLocal();
+  }, [invalidateStreak]);
 
   useEffect(() => {
     let alive = true;
@@ -330,10 +372,10 @@ export function useData(session) {
   }, [session.user.id]);
 
   return {
-    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, entries, foods, goal, waterGoal, name, today, email: session.user.email,
-    ...Object.fromEntries(Object.entries({ addQuick, addWater, addManual, addAi, addChatEntries, inspectChatRows, deleteEntry, updateEntryMeal, editFoodEntry }).map(([key, operation]) =>
-      [key, (...args) => refreshGuard.current.mutate(() => operation(...args))])),
-    readChatDays, sendNutritionChat, compressChatImage: compressToBase64, saveFood, deleteFood, setGoal, setWaterGoal, setName, analyzePhoto, estimateFoodNutrition, estimateMealNutrition, signOut,
+    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, entries, foods, goal, waterGoal, name, today, proteinStreak, email: session.user.email,
+    ...Object.fromEntries(Object.entries({ addQuick, addWater, addManual, addAi, addChatEntries, inspectChatRows, deleteEntry, updateEntryMeal, editFoodEntry, setGoal }).map(([key, operation]) =>
+      [key, (...args) => mutateJournal(() => operation(...args))])),
+    readChatDays, sendNutritionChat, compressChatImage: compressToBase64, saveFood, deleteFood, setWaterGoal, setName, analyzePhoto, estimateFoodNutrition, estimateMealNutrition, signOut,
   };
 }
 

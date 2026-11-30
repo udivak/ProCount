@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dateRange, shapeNutrition, shapeProfile, shapeSessions, todayIn } from "./shape.js";
+import { dateRange, shapeNutrition, shapeProfile, shapeProgress, shapeSessions, todayIn } from "./shape.js";
 
 test("swimming reads expose swim metrics and preserve unknown distance without strength volume", () => {
   const [session] = shapeSessions([{ id: "swim", kind: "swimming", workout_swim_details: { duration_seconds: 2100, distance_m: 1250, stroke: "freestyle", pool_length_m: 25, length_count: 50 }, workout_session_exercises: [] }]);
@@ -38,7 +38,7 @@ test("shapeNutrition: water is not protein, empty days are zero, streak ends at 
     { eaten_on: "2026-10-21", protein_g: 100, calories: 1500, meal_type: "dinner", source: "manual", name: "ביצים" },
     { eaten_on: "2026-10-21", protein_g: 0, calories: 0, entry_kind: "water", water_ml: 500 },
   ];
-  const out = shapeNutrition(entries, profile, ["2026-10-19", "2026-10-20", "2026-10-21"], true);
+  const out = shapeNutrition(entries, profile, ["2026-10-19", "2026-10-20", "2026-10-21"], true, 1);
   assert.deepEqual(out.days.map((d) => d.protein_g), [120, 0, 100]);
   assert.equal(out.days[2].water_ml, 500);
   assert.equal(out.days[2].food_entries, 1);
@@ -74,4 +74,29 @@ test("workout readback preserves IDs, revisions and nullable loads for safe corr
   assert.equal(s.exercises[0].id, "occurrence");
   assert.equal(s.exercises[0].revision, 3);
   assert.deepEqual(s.exercises[0].sets[0], { id: "set", revision: 2, position: 0, reps: 8, load_kg: null, kind: "work", note: undefined });
+});
+
+test("nutrition preserves the SQL streak even when it extends before the requested dates", () => {
+  const out = shapeNutrition([], shapeProfile(null, "2026-10-25"), ["2026-10-24"], false, 40);
+  assert.equal(out.summary.protein_streak_ending_to, 40);
+  assert.equal(out.summary.protein_goal_basis, "current_goal");
+});
+
+test("exercise progress preserves set identities and measurement bases for work and assistance", () => {
+  const common = { session_id: "session", session_exercise_id: "occurrence", performed_on: "2026-10-24",
+    template_id: "template", template_name: "A", load_mode: "external", weight_basis: "per_hand", reps_basis: "per_side" };
+  const rows = [
+    { ...common, set_id: "warm", set_position: 0, kind: "warmup", load_kg: 30, reps: 3 },
+    { ...common, set_id: "work", set_position: 1, kind: "work", load_kg: 20, reps: 8 },
+    { ...common, session_exercise_id: "assisted", set_id: "assist", set_position: 0, kind: "work", load_mode: "assisted", load_kg: 25, reps: 8 },
+  ];
+  const [external, assisted] = shapeProgress(rows);
+  assert.deepEqual([external.session_id, external.session_exercise_id, external.template_id, external.weight_basis, external.reps_basis],
+    ["session", "occurrence", "template", "per_hand", "per_side"]);
+  assert.deepEqual(external.sets.map(({ id, position }) => [id, position]), [["warm", 0], ["work", 1]]);
+  assert.deepEqual(external.heaviest, external.sets[1]);
+  assert.equal(external.volume_kg, 160);
+  assert.equal(external.volume_unit, "reported_kg_times_reps");
+  assert.equal(assisted.load_unit, "kg_assistance");
+  assert.equal(assisted.volume_kg, null);
 });

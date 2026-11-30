@@ -3,7 +3,7 @@
 // here → testable under `node --test` like the rest of src/lib.
 import {
   CALORIE_GOAL, avgCaloriesPerActiveDay, dailyTotals, dailyWaterTotal, entriesByMeal,
-  gramsPerServing, proteinByDay, proteinPer100g, streak,
+  gramsPerServing, proteinPer100g,
 } from "../../../src/lib/nutrition.js";
 import { shiftDate } from "../../../src/lib/date.js";
 import { progressPoints, workoutVolume } from "../../../src/lib/workout.js";
@@ -49,7 +49,7 @@ const shapeEntry = (e) => ({
   grams: e.grams == null ? null : round(e.grams), source: e.source,
 });
 
-export function shapeNutrition(entries, profile, dates, includeEntries) {
+export function shapeNutrition(entries, profile, dates, includeEntries, proteinStreak) {
   const goal = profile.protein_goal_g;
   const days = dates.map((date) => {
     const totals = dailyTotals(entries, date);
@@ -69,7 +69,6 @@ export function shapeNutrition(entries, profile, dates, includeEntries) {
     return day;
   });
   const avg = (key) => round(days.reduce((sum, d) => sum + d[key], 0) / days.length);
-  const to = dates[dates.length - 1];
   return {
     goals: { protein_g: goal, water_ml: profile.water_goal_ml, calories_kcal: profile.calorie_goal_kcal },
     summary: {
@@ -78,8 +77,8 @@ export function shapeNutrition(entries, profile, dates, includeEntries) {
       avg_water_ml: avg("water_ml"),
       avg_calories_per_logged_day: avgCaloriesPerActiveDay(entries, dates),
       days_protein_goal_met: days.filter((d) => d.protein_goal_met).length,
-      // streak() reads local dates; noon keeps `to` on the same day in any runtime zone.
-      protein_streak_ending_to: streak(proteinByDay(entries), goal, new Date(`${to}T12:00:00`)),
+      protein_goal_basis: "current_goal",
+      protein_streak_ending_to: proteinStreak,
     },
     days,
   };
@@ -135,9 +134,14 @@ export function shapeSessions(sessions) {
 }
 
 export function shapeProgress(rows) {
+  const progressSet = (set) => shapeSet({ ...set, id: set.set_id, position: set.set_position });
   return progressPoints(rows).map((p) => ({
+    session_id: p.sessionId, session_exercise_id: p.sets[0].session_exercise_id, template_id: p.sets[0].template_id,
+    weight_basis: p.sets[0].weight_basis, reps_basis: p.sets[0].reps_basis,
+    load_unit: p.mode === "assisted" ? "kg_assistance" : "kg",
+    volume_unit: p.mode === "external" ? "reported_kg_times_reps" : null,
     date: p.date, workout: p.template, load_mode: p.mode, volume_kg: p.volume,
-    heaviest: p.heaviest && shapeSet(p.heaviest),
-    sets: p.sets.map(shapeSet),
+    heaviest: p.heaviest && progressSet(p.heaviest),
+    sets: p.sets.map(progressSet),
   }));
 }
