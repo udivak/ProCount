@@ -207,6 +207,8 @@ export default function NutritionChat(
             padding: "12px 18px",
           }}
         >
+          <strong>מה לרשום ביומן?</strong> · <bdi>{chat.selectedDate}</bdi>
+          <details><summary>תאריך והקשר השיחה</summary>
           <p style={{ fontSize: 12, color: "#98aea0", marginTop: 0 }}>
             הצעות AI הן אומדנים. רק אישור הטיוטה מוסיף ליומן. השיחה נשמרת עד
             רענון או יציאה מהחשבון; לאחר רענון בזמן שמירה יש לבדוק ביומן מה
@@ -234,6 +236,7 @@ export default function NutritionChat(
           >
             רענון הקשר התאריך
           </button>
+          </details>
           {chat.error === "context_too_large" && (
             <fieldset
               disabled={busy || locked}

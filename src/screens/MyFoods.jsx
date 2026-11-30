@@ -3,7 +3,7 @@ import { Plus, Pencil } from "../lib/icons.jsx";
 import { normalizeFoodText, searchFoods } from "../lib/write.js";
 
 // My Foods — saved templates. New food opens the catalog editor; pencil edits/deletes.
-export default function MyFoods({ foods, onNew, onEdit }) {
+export default function MyFoods({ foods, onLog, onNew, onEdit }) {
   const [query, setQuery] = useState("");
   const shownFoods = searchFoods(foods, query);
   const isSearching = Boolean(normalizeFoodText(query));
@@ -13,10 +13,11 @@ export default function MyFoods({ foods, onNew, onEdit }) {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
         <div style={{ fontSize: 14, fontWeight: 700, color: "#8a9994" }}>{isSearching ? `${shownFoods.length} מתוך ${foods.length} מאכלים` : `${foods.length} מאכלים שמורים`}</div>
         <button className="h-newfood" onClick={onNew} style={{ minHeight: 44, display: "flex", alignItems: "center", gap: 7, border: "1px solid #39e6b2", background: "transparent", color: "#39e6b2", fontSize: 14, fontWeight: 800, fontFamily: "inherit", padding: "8px 14px", borderRadius: 14, cursor: "pointer", whiteSpace: "nowrap" }}>
-          <Plus size={17} sw={2.5} /> מאכל חדש
+          <Plus size={17} sw={2.5} /> מאכל חדש למאגר
         </button>
       </div>
 
+      <button onClick={onLog} className="entries-add">רישום אכילה</button>
       <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="חפש מאכל קיים" aria-label="חיפוש מאכלים" autoComplete="off" disabled={foods.length === 0} style={{ width: "100%", minHeight: 52, boxSizing: "border-box", background: "#171b18", border: "1px solid #2a342f", borderRadius: 16, padding: "13px 16px", color: "#f4f7f6", fontSize: 15, fontFamily: "inherit", outline: "none", opacity: foods.length === 0 ? .55 : 1 }} />
       {foods.length === 0 ? (
         <div style={{ textAlign: "center", color: "#8a9994", fontSize: 14, padding: "34px 18px", border: "1px solid #27302c", borderRadius: 20, background: "#111512" }}>אין מאכלים שמורים עדיין</div>

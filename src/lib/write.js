@@ -67,3 +67,13 @@ export async function saveLoggedFood({ values, date, mealType, source, addEntry,
   const food = await saveFood({ id: foodId, name: nameValue, unit: source === "ai" ? "מנה" : unit || "מנה", protein: proteinG, calories: calorieCount });
   return { entry, food, error: food.error };
 }
+
+export async function saveSuggestedServings(rows, save) {
+  for (const [index, row] of rows.entries()) {
+    try {
+      const result = await save(row);
+      if (result.error || result.data?.id !== row.id) return rows.slice(index);
+    } catch { return rows.slice(index); }
+  }
+  return [];
+}

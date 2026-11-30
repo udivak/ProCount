@@ -10,6 +10,7 @@ import { defaultMealType, isLearnedSnack, learnedSnackFoods, resolveAddedMeal } 
 import { Gear, Home, Chart, ListIcon, Plus, Utensils, Dumbbell } from "./lib/icons.jsx";
 import Today from "./screens/Today.jsx";
 import Trends from "./screens/Trends.jsx";
+import SuggestionDraft from "./screens/SuggestionDraft.jsx";
 import MyFoods from "./screens/MyFoods.jsx";
 import NutritionChat from "./screens/NutritionChat.jsx";
 import { todayLocal } from "./lib/date.js";
@@ -45,6 +46,7 @@ export default function App({ session }) {
   const [screen, setScreen] = useState("today");
   const workouts = useWorkouts(session, screen === "workouts");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [suggested, setSuggested] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const [addTab, setAddTab] = useState("quick");
   const [isGeneralFood, setIsGeneralFood] = useState(false);
@@ -651,9 +653,10 @@ export default function App({ session }) {
       </header>
 
       <div ref={appScrollRef} className="pc-scroll app-scroll" style={{ flex: 1, overflowY: "auto" }}>
-        {screen === "today" && <Today totals={vm.totals} goal={goal} progress={vm.proteinProgress} remaining={vm.remaining} pace={vm.pace} calorieProgress={vm.calorieProgress} calorieIntake={vm.calorieIntake} calorieGoal={CALORIE_GOAL} calorieBalance={vm.calorieBalance} waterMl={vm.waterMl} waterEntries={vm.waterEntries} waterLogKey={selectedDay} waterGoal={waterGoal} onAddWater={addWater} waterAdding={waterAdding} waterUndo={waterUndo?.date === selectedDay ? waterUndo : null} onUndoWater={undoWater} waterError={waterError} mealGroups={vm.mealGroups} suggestion={vm.suggestion} onAdd={openAdd} onDelete={requestEntryDelete} onSelect={openEntryDetail} dayLabel={dayLabel(selectedDay, today)} isToday={selectedDay === today} onToday={() => setSelectedDay(today)} onPrev={prevDay} onNext={nextDay} canPrev={canPrev} canNext={canNext} />}
+        {screen === "today" && <Today totals={vm.totals} goal={goal} progress={vm.proteinProgress} remaining={vm.remaining} pace={vm.pace} calorieProgress={vm.calorieProgress} calorieIntake={vm.calorieIntake} calorieGoal={CALORIE_GOAL} calorieBalance={vm.calorieBalance} waterMl={vm.waterMl} waterEntries={vm.waterEntries} waterLogKey={selectedDay} waterGoal={waterGoal} onAddWater={addWater} waterAdding={waterAdding} waterUndo={waterUndo?.date === selectedDay ? waterUndo : null} onUndoWater={undoWater} waterError={waterError} mealGroups={vm.mealGroups} suggestion={vm.suggestion} onSuggest={() => setSuggested({ date: selectedDay,
+          rows: vm.suggestion.foods.map(food => ({id:crypto.randomUUID(), food, qty:1, meal:resolveAddedMeal(defaultMealType(), food, learnedSnacks)})) })} onAdd={openAdd} onDelete={requestEntryDelete} onSelect={openEntryDetail} dayLabel={dayLabel(selectedDay, today)} isToday={selectedDay === today} onToday={() => setSelectedDay(today)} onPrev={prevDay} onNext={nextDay} canPrev={canPrev} canNext={canNext} />}
         {screen === "trends" && <Trends goal={goal} streak={vm.streak} avg={vm.avg} bars={vm.bars} goalY={vm.goalY} calAvg={vm.calAvg} heading={vm.heading} range={chartRange} onRange={setChartRange} />}
-        {screen === "foods" && <MyFoods foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}
+        {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}
         {screen === "mealPlan" && <MealPlan />}
         {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} />}
       </div>
@@ -697,6 +700,7 @@ export default function App({ session }) {
         {foodUndo && <button onClick={() => requestEntryDelete(foodUndo.id)} style={{ border: "none", borderRadius: 9, background: "#39e6b2", color: "#03120d", fontFamily: "inherit", fontSize: 13, fontWeight: 800, padding: "7px 10px", cursor: "pointer", whiteSpace: "nowrap" }}>בטל הוספה</button>}
       </div>}
 
+      {suggested && <SuggestionDraft draft={suggested} onSave={data.addQuick} onClose={() => setSuggested(null)} />}
       {editFood && <FoodEditor food={editFood} onSave={async (v) => { const result = await data.saveFood(v); if (!result.error && !result.reused) setEditFood(null); return result; }} onEstimateNutrition={data.estimateFoodNutrition} onDelete={(id) => setConfirm({ title: "מחיקת מאכל", body: "המאכל יימחק מהרשימה שלך.", confirmLabel: "מחק", onConfirm: async () => { await data.deleteFood(id); setEditFood(null); } })} onClose={() => setEditFood(null)} />}
 
       {selectedEntry && <ItemDetailModal entry={selectedEntry} busy={detailBusy} onClose={closeEntryDetail} onDelete={(id) => requestEntryDelete(id, true)} onMove={moveSelectedEntry} onEdit={async (original, draft) => {

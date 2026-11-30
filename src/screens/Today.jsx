@@ -5,7 +5,7 @@ const MEAL_LABELS = { breakfast: "בוקר", lunch: "צהריים", dinner: "ע�
 const PACE_LABELS = { excellent: "בקצב מצוין", good: "בקצב טוב", behind: "קצת מאחור" };
 const format = (value) => Number(value || 0).toLocaleString("he-IL");
 
-export default function Today({ totals, goal, progress, remaining, pace, calorieProgress, calorieIntake, calorieGoal, calorieBalance, waterMl, waterEntries, waterLogKey, waterGoal, onAddWater, waterAdding, waterUndo, onUndoWater, waterError, mealGroups, suggestion, onAdd, onDelete, onSelect, dayLabel, isToday, onToday, onPrev, onNext, canPrev, canNext }) {
+export default function Today({ totals, goal, progress, remaining, pace, calorieProgress, calorieIntake, calorieGoal, calorieBalance, waterMl, waterEntries, waterLogKey, waterGoal, onAddWater, waterAdding, waterUndo, onUndoWater, waterError, mealGroups, suggestion, onSuggest, onAdd, onDelete, onSelect, dayLabel, isToday, onToday, onPrev, onNext, canPrev, canNext }) {
   return <div className="today-neon">
     <div className="today-daybar">
       <DayArrow chevron="›" label="יום קודם" disabled={!canPrev} onClick={onPrev} />
@@ -15,11 +15,9 @@ export default function Today({ totals, goal, progress, remaining, pace, calorie
 
     <section className="hero-neon" aria-label={`חלבון: ${totals.protein} מתוך ${goal} גרם`}>
       <div className="hero-copy">
-        <div className="hero-kicker">יעד חלבון</div>
-        <div className="hero-number"><strong>{totals.protein}</strong><span> גרם</span></div>
-        <div className="hero-goal">מתוך {goal}</div>
-        <div className="hero-rule" />
-        <div className="hero-remaining">{remaining > 0 ? `נשארו ${remaining} גרם` : "היעד הושג"}</div>
+        <div className="hero-kicker">{remaining > 0 ? "חלבון להשלמה" : "יעד חלבון"}</div>
+        {remaining > 0 ? <div className="hero-number"><strong>{remaining}</strong><span> גרם</span></div> : <strong className="hero-remaining">היעד הושג</strong>}
+        <div className="hero-goal">{totals.protein} מתוך {goal} גרם</div>
         <div className={`pace-label ${pace?.status === "behind" ? "is-behind" : ""}`}>{pace ? PACE_LABELS[pace.status] : totals.pctLabel + " מהיעד"}</div>
       </div>
       <div className="protein-ring" style={{ "--progress": `${Math.round(progress * 360)}deg` }}><div><strong>{totals.pctLabel}</strong><span>מהיעד</span></div></div>
@@ -37,7 +35,7 @@ export default function Today({ totals, goal, progress, remaining, pace, calorie
 
     {suggestion && <section className="suggestion-card">
       <div><strong>הצעד הבא</strong><span>{suggestion.foods.map((food) => `${food.name} · ${Math.round(Number(food.protein_g) || 0)} גרם`).join(" + ")}</span></div>
-      <button onClick={onAdd}>הוסף</button>
+      <button onClick={onSuggest}>הוסף</button>
     </section>}
 
     <section className="entries-card">

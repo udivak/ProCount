@@ -71,7 +71,7 @@ export default function ItemDetailModal({ entry, busy = false, onClose, onDelete
       <div className="pc-sheet" role="dialog" aria-modal="true" aria-labelledby="entry-detail-title" aria-busy={isBusy} style={{ position: "relative", background: "rgba(15,19,17,.97)", WebkitBackdropFilter: "blur(24px)", backdropFilter: "blur(24px)", borderTop: "1px solid #34403b", borderRadius: "28px 28px 0 0", maxHeight: "92%", display: "flex", flexDirection: "column", animation: "sheetUp .28s cubic-bezier(.2,.8,.2,1)", boxShadow: "0 -18px 50px rgba(0,0,0,.35)" }}>
         <div style={{ flex: "none", padding: "18px 20px 10px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-            <div id="entry-detail-title" style={{ fontSize: 22, fontWeight: 900 }}>{draft ? "עריכת רישום" : "פרטי רישום"}</div>
+            <div id="entry-detail-title" style={{ fontSize: 22, fontWeight: 900 }}>{draft ? "עריכת רישום ביומן" : "פרטי רישום ביומן"}</div>
             <button ref={closeRef} disabled={isBusy} onClick={close} aria-label="סגור" style={{ width: 44, height: 44, border: "1px solid #333c38", borderRadius: 14, background: "#202521", color: "#aab5b1", display: "flex", alignItems: "center", justifyContent: "center", cursor: isBusy ? "not-allowed" : "pointer", opacity: isBusy ? .45 : 1 }}>
               <X size={18} />
             </button>

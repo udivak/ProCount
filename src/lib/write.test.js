@@ -228,3 +228,16 @@ test("saveLoggedFood preserves an AI entry when its optional catalog food is reu
   assert.equal(result.food.reused, true);
   assert.equal(result.error, null);
 });
+
+test("suggestion retries only unconfirmed servings with their original identities", async () => {
+  const { saveSuggestedServings } = await import("./write.js");
+  const rows = [{id:"a"},{id:"b"}];
+  const calls = [];
+  const first = await saveSuggestedServings(rows, async row => {
+    calls.push(row.id);
+    return row.id === "a" ? { data:row } : { error:true };
+  });
+  assert.deepEqual(first, [rows[1]]);
+  assert.deepEqual(await saveSuggestedServings(first, async row => { calls.push(row.id); return { data:row }; }), []);
+  assert.deepEqual(calls, ["a","b","b"]);
+});

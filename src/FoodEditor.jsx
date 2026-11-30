@@ -107,7 +107,7 @@ export default function FoodEditor({ food, onSave, onEstimateNutrition, onDelete
       <div className="pc-sheet" role="dialog" aria-modal="true" aria-labelledby="food-editor-title" aria-busy={saving} style={{ position: "relative", background: "rgba(15,19,17,.97)", WebkitBackdropFilter: "blur(24px)", backdropFilter: "blur(24px)", borderTop: "1px solid #34403b", borderRadius: "28px 28px 0 0", maxHeight: "92%", display: "flex", flexDirection: "column", animation: "sheetUp .28s cubic-bezier(.2,.8,.2,1)", boxShadow: "0 -18px 50px rgba(0,0,0,.35)" }}>
         <div style={{ flex: "none", padding: "18px 20px 10px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-            <div id="food-editor-title" style={{ fontSize: 22, fontWeight: 900 }}>{isEdit ? "עריכת מאכל" : "מאכל חדש"}</div>
+            <div id="food-editor-title" style={{ fontSize: 22, fontWeight: 900 }}>{isEdit ? "עריכת מאכל במאגר" : "מאכל חדש למאגר"}</div>
             <button ref={closeRef} disabled={saving} onClick={close} aria-label="סגור" style={{ width: 44, height: 44, border: "1px solid #333c38", borderRadius: 14, background: "#202521", color: "#aab5b1", display: "flex", alignItems: "center", justifyContent: "center", cursor: saving ? "not-allowed" : "pointer", opacity: saving ? .45 : 1 }}>
               <X size={18} />
             </button>
