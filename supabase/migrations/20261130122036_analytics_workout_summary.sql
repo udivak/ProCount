@@ -1,13 +1,14 @@
--- History and period summaries share the same completed-position and set-kind rules.
+-- History and period summaries share the same position and set-kind rules.
+-- An exercise added mid-session has one default slot, as in the workout screen.
 create function private.analytics_workout_set_counts(p_sessions uuid[])
 returns table (session_id uuid, recorded bigint, targets bigint, target_positions_recorded bigint,
   additional_sets bigint, work_sets bigint, warmup_sets bigint)
 language sql stable security invoker set search_path = ''
 as $$
   with per_exercise as (
-    select e.session_id, jsonb_array_length(e.target_sets) as targets,
+    select e.session_id, greatest(1, jsonb_array_length(e.target_sets)) as targets,
       count(s.id) as recorded,
-      count(s.id) filter (where s.position < jsonb_array_length(e.target_sets)) as target_positions_recorded,
+      count(s.id) filter (where s.position < greatest(1, jsonb_array_length(e.target_sets))) as target_positions_recorded,
       count(s.id) filter (where s.kind = 'work') as work_sets,
       count(s.id) filter (where s.kind = 'warmup') as warmup_sets
     from public.workout_session_exercises e

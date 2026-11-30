@@ -182,3 +182,10 @@ test("range averages include empty protein days and exclude water-only calorie d
   assert.deepEqual(rangeAverages(entries, dates), {protein:5, calories:500});
   assert.deepEqual(rangeAverages(entries, dates.slice(-7)), {protein:8, calories:600});
 });
+
+test("journal and trends agree with the database when decimal entries exactly meet the goal", () => {
+  const date = "2026-10-24";
+  const entries = [68.6, 59.8, 31.6].map(protein_g => ({ eaten_on: date, protein_g }));
+  assert.equal(dailyTotals(entries, date).protein, 160);
+  assert.equal(weekSeries(entries, [date])[0].protein, 160);
+});

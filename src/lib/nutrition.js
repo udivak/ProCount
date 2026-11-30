@@ -4,24 +4,14 @@
 export const CALORIE_GOAL = 2250;
 
 export function dailyTotals(entries, date) {
-  let protein = 0, calories = 0, count = 0;
-  for (const e of entries) {
-    if (e.eaten_on !== date || isWater(e)) continue;
-    protein += Number(e.protein_g) || 0;
-    calories += Number(e.calories) || 0;
-    count++;
-  }
-  return { protein, calories, count };
+  const day = nutritionDays(entries, [date])[0];
+  return { protein: day.protein_g, calories: day.calories, count: day.food_entries };
 }
 
 // Water lives in entries for the shared local-date behavior, but is not food.
 // Legacy rows have no entry_kind and are therefore treated as food.
 export function dailyWaterTotal(entries, date) {
-  return entries.reduce((sum, entry) => (
-    entry.eaten_on === date && isWater(entry)
-      ? sum + (Number(entry.water_ml) || 0)
-      : sum
-  ), 0);
+  return sumDecimals(entries.filter(entry => entry.eaten_on === date && isWater(entry)).map(entry => entry.water_ml));
 }
 
 export function remainingProtein(total, goal) {
@@ -86,12 +76,13 @@ export function dailyPace(total, goal, now = new Date()) {
 
 // { 'YYYY-MM-DD': proteinTotal }
 export function proteinByDay(entries) {
-  const m = {};
-  for (const e of entries) {
-    if (isWater(e)) continue;
-    m[e.eaten_on] = (m[e.eaten_on] || 0) + (Number(e.protein_g) || 0);
+  const amounts = new Map();
+  for (const entry of entries) {
+    if (isWater(entry)) continue;
+    if (!amounts.has(entry.eaten_on)) amounts.set(entry.eaten_on, []);
+    amounts.get(entry.eaten_on).push(entry.protein_g);
   }
-  return m;
+  return Object.fromEntries([...amounts].map(([date, values]) => [date, sumDecimals(values)]));
 }
 
 // Consecutive days meeting goal, counting back from `from`. An in-progress today
@@ -120,44 +111,52 @@ export function weekSeries(entries, dates) {
 export function weeklyAverageSeries(entries, weeks) {
   const byDay = proteinByDay(entries);
   return weeks.map((dates) => {
-    const sum = dates.reduce((a, d) => a + (byDay[d] || 0), 0);
+    const sum = sumDecimals(dates.map(date => byDay[date] || 0));
     return { dates, protein: dates.length ? Math.round(sum / dates.length) : 0 };
   });
 }
 
+// Accumulate the stored decimal values before converting once to a display number.
+function sumDecimals(values) {
+  let units = 0n, scale = 0;
+  for (const value of values) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number === 0) continue;
+    const [decimal, exponent = "0"] = String(number).split("e");
+    const precision = (decimal.split(".")[1]?.length || 0) - Number(exponent);
+    if (precision > scale) {
+      units *= 10n ** BigInt(precision - scale);
+      scale = precision;
+    }
+    units += BigInt(decimal.replace(".", "")) * 10n ** BigInt(scale - precision);
+  }
+  return Number(`${units}e-${scale}`);
+}
+
 // Same unrounded daily rows as the database summary, including empty dates.
 export function nutritionDays(entries, dates) {
-  const byDate = new Map(dates.map(date => [date, {
-    date, protein_g: 0, calories: 0, water_ml: 0, food_entries: 0, water_entries_count: 0,
-  }]));
+  const byDate = new Map(dates.map(date => [date, { foods: [], waters: [] }]));
   for (const entry of entries) {
     const day = byDate.get(entry.eaten_on);
-    if (!day) continue;
-    if (isWater(entry)) {
-      day.water_ml += Number(entry.water_ml) || 0;
-      day.water_entries_count++;
-    } else {
-      day.protein_g += Number(entry.protein_g) || 0;
-      day.calories += Number(entry.calories) || 0;
-      day.food_entries++;
-    }
+    if (day) (isWater(entry) ? day.waters : day.foods).push(entry);
   }
-  return [...byDate.values()];
+  return [...byDate].map(([date, { foods, waters }]) => ({
+    date,
+    protein_g: sumDecimals(foods.map(entry => entry.protein_g)),
+    calories: sumDecimals(foods.map(entry => entry.calories)),
+    water_ml: sumDecimals(waters.map(entry => entry.water_ml)),
+    food_entries: foods.length,
+    water_entries_count: waters.length,
+  }));
 }
 
 export function nutritionAverages(days) {
-  let protein = 0, calories = 0, water = 0, foodDays = 0, waterDays = 0;
-  for (const day of days) {
-    protein += Number(day.protein_g);
-    calories += Number(day.calories);
-    water += Number(day.water_ml);
-    if (day.food_entries > 0) foodDays++;
-    if (day.water_entries_count > 0) waterDays++;
-  }
+  const foodDays = days.filter(day => day.food_entries > 0).length;
+  const waterDays = days.filter(day => day.water_entries_count > 0).length;
   return {
-    protein: days.length ? protein / days.length : 0,
-    water: days.length ? water / days.length : 0,
-    calories: foodDays ? calories / foodDays : 0,
+    protein: days.length ? sumDecimals(days.map(day => day.protein_g)) / days.length : 0,
+    water: days.length ? sumDecimals(days.map(day => day.water_ml)) / days.length : 0,
+    calories: foodDays ? sumDecimals(days.map(day => day.calories)) / foodDays : 0,
     foodDays, waterDays,
   };
 }

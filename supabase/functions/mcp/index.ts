@@ -13,6 +13,8 @@ import { registerManagementTools, workoutImport } from "./management.ts";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const date = z.string().describe("Local date YYYY-MM-DD (Israel time)");
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+const byCreation = (a: { created_at: string }, b: { created_at: string }) => a.created_at.localeCompare(b.created_at);
 
 async function one(query: any) {
   const { data, error } = await query;
@@ -56,10 +58,10 @@ function buildServer(supabase: any) {
         include_entries
           ? readAll(() => supabase.from("entries")
             .select("id, food_id, eaten_on, name, protein_g, calories, grams, source, meal_type, entry_kind, water_ml, created_at")
-            .gte("eaten_on", from).lte("eaten_on", to).order("eaten_on").order("created_at").order("id"))
+            .gte("eaten_on", from).lte("eaten_on", to))
           : one(supabase.rpc("analytics_nutrition_days", { p_from: from, p_to: to }, { get: true }).order("date")),
       ]);
-      return shapeNutrition(rows, profile, dates, include_entries, proteinStreak);
+      return shapeNutrition(include_entries ? rows.sort(byCreation) : rows, profile, dates, include_entries, proteinStreak);
     });
 
   tool("list_foods",
@@ -68,20 +70,20 @@ function buildServer(supabase: any) {
     async ({ query }) => {
       const pattern = query && `%${query.replace(/[\\%_]/g, (c: string) => `\\${c}`)}%`;
       const foods = await readAll(() => {
-        const q = supabase.from("foods").select("id, name, unit, protein_g, calories, default_qty").order("name").order("id");
+        const q = supabase.from("foods").select("id, name, unit, protein_g, calories, default_qty");
         return pattern ? q.ilike("name", pattern) : q;
       });
-      return foods.map(shapeFood);
+      return foods.sort(byName).map(shapeFood);
     });
 
   tool("list_exercises",
     "The exercise library (id, name, muscle group, equipment, load mode). Use the id with get_exercise_progress.",
     z.object({ include_archived: z.boolean().default(false) }),
-    async ({ include_archived }) => readAll(() => {
+    async ({ include_archived }) => (await readAll(() => {
       const q = supabase.from("training_exercises")
-        .select("id, revision, name, muscle_group, equipment, load_mode, weight_basis, reps_basis, notes, archived_at").order("name").order("id");
+        .select("id, revision, name, muscle_group, equipment, load_mode, weight_basis, reps_basis, notes, archived_at");
       return include_archived ? q : q.is("archived_at", null);
-    }));
+    })).sort(byName));
 
   tool("get_workout_plan",
     "The active workout plan: kind strength/swimming, preferred weekday (0=Sunday). Strength templates include ordered exercises, target sets (reps_min/reps_max/load_kg), and rest seconds. Swimming templates have no strength sets and cannot be logged or edited by connector tools.",
@@ -101,10 +103,10 @@ function buildServer(supabase: any) {
       const sessions = await readAll(() => {
         const q = supabase.from("workout_sessions")
           .select("id, revision, template_id, performed_on, template_name, kind, status, partial, notes, created_at, workout_swim_details(duration_seconds, distance_m, pool_length_m, length_count, stroke), workout_session_exercises(id, revision, exercise_id, position, exercise_name, muscle_group, load_mode, weight_basis, reps_basis, status, target_sets, workout_sets(id, revision, position, kind, load_kg, reps, note))")
-          .gte("performed_on", from).lte("performed_on", to).order("performed_on").order("created_at").order("id");
+          .gte("performed_on", from).lte("performed_on", to);
         return status === "all" ? q : q.eq("status", status);
       });
-      return shapeSessions(sessions);
+      return shapeSessions(sessions.sort((a, b) => a.performed_on.localeCompare(b.performed_on) || byCreation(a, b)));
     });
 
   tool("get_workout_summary",
@@ -128,9 +130,10 @@ function buildServer(supabase: any) {
       dateRange(from, to, 366);
       // GET sends args as query params; omit the optional one rather than send "null".
       const args = { p_exercise_id: exercise_id, p_since: from, p_until: to, ...(template_id && { p_template_id: template_id }) };
-      const rows = await readAll(() => supabase.rpc("workout_progress", args, { get: true })
-        .order("performed_on").order("session_id").order("session_exercise_id").order("set_position").order("set_id"));
-      return shapeProgress(rows);
+      const rows = await readAll(() => supabase.rpc("workout_progress", args, { get: true }), "set_id");
+      return shapeProgress(rows.sort((a, b) => a.performed_on.localeCompare(b.performed_on)
+        || a.session_id.localeCompare(b.session_id) || a.session_exercise_id.localeCompare(b.session_exercise_id)
+        || a.set_position - b.set_position));
     });
 
   const writeHints = { ...READ_ONLY, readOnlyHint: false };

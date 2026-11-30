@@ -65,7 +65,7 @@ export function useData(session) {
     const current = streakGuard.current.capture();
     supabase.rpc("analytics_protein_streak", { p_to: today, p_today: today }, { get: true })
       .then(({ data, error }) => {
-        if (alive && current()) setProteinStreak(error ? null : data);
+        if (alive && current()) setProteinStreak(error ? null : { date: today, count: data });
       });
     return () => { alive = false; };
   }, [today, streakRevision, session.user.id]);
@@ -77,30 +77,27 @@ export function useData(session) {
       invalidateStreak();
     }
   };
-  const loadJournal = useCallback(async () => {
-    const current = refreshGuard.current.capture();
+  const loadJournal = useCallback(() => refreshGuard.current.readLatest(async () => {
     const since = shiftDate(today, 1 - RANGE_DAYS);
-    try {
-      const [nextEntries, nextFoods, profile] = await Promise.all([
-        readAll(() => supabase.from("entries").select("*").gte("eaten_on", since)
-          .order("created_at", { ascending: false }).order("id")),
-        readAll(() => supabase.from("foods").select("*").order("created_at", { ascending: false }).order("id")),
-        supabase.from("profile").select("protein_goal_g, water_goal_ml, name").maybeSingle(),
-      ]);
-      if (profile.error) throw profile.error;
-      if (!current()) return;
-      setEntries(nextEntries);
-      setFoods(nextFoods);
-      setGoalState(Number(profile.data?.protein_goal_g) > 0 ? Number(profile.data.protein_goal_g) : 160);
-      setWaterGoalState(Number(profile.data?.water_goal_ml) > 0 ? Number(profile.data.water_goal_ml) : 3000);
-      setNameState(profile.data?.name || "");
-      setLoadError(false);
-    } catch {
-      if (current()) setLoadError(true);
-    } finally {
-      if (current()) setLoading(false);
+    const [nextEntries, nextFoods, profile] = await Promise.all([
+      readAll(() => supabase.from("entries").select("*").gte("eaten_on", since)),
+      readAll(() => supabase.from("foods").select("*")),
+      supabase.from("profile").select("protein_goal_g, water_goal_ml, name").maybeSingle(),
+    ]);
+    if (profile.error) throw profile.error;
+    return { nextEntries, nextFoods, profile: profile.data };
+  }, ({ data, error }) => {
+    if (!error) {
+      const newestFirst = (a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id);
+      setEntries(data.nextEntries.sort(newestFirst));
+      setFoods(data.nextFoods.sort(newestFirst));
+      setGoalState(Number(data.profile?.protein_goal_g) > 0 ? Number(data.profile.protein_goal_g) : 160);
+      setWaterGoalState(Number(data.profile?.water_goal_ml) > 0 ? Number(data.profile.water_goal_ml) : 3000);
+      setNameState(data.profile?.name || "");
     }
-  }, [today, session.user.id]);
+    setLoadError(!!error);
+    setLoading(false);
+  }), [today, session.user.id]);
 
   const reloadJournal = useCallback(() => {
     invalidateStreak();
@@ -115,7 +112,7 @@ export function useData(session) {
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      refreshGuard.current.capture();
+      refreshGuard.current.cancelRead();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
@@ -382,7 +379,7 @@ export function useData(session) {
   }, [session.user.id]);
 
   return {
-    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, loadError, reloadJournal, entries, foods, goal, waterGoal, name, today, proteinStreak, email: session.user.email,
+    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, loadError, reloadJournal, entries, foods, goal, waterGoal, name, today, proteinStreak: proteinStreak?.date === today ? proteinStreak.count : null, email: session.user.email,
     ...Object.fromEntries(Object.entries({ addQuick, addWater, addManual, addAi, addChatEntries, inspectChatRows, deleteEntry, updateEntryMeal, editFoodEntry, setGoal }).map(([key, operation]) =>
       [key, (...args) => mutateJournal(() => operation(...args))])),
     ...Object.fromEntries(Object.entries({ saveFood, deleteFood, setWaterGoal, setName }).map(([key, operation]) =>
@@ -674,7 +671,7 @@ export function useWorkouts(session, enabled, today) {
     return { data: result.data, error: result.error || (!result.data ? new Error("stale") : null) };
   };
 
-  return { ...catalog, detail, history, hasMore, progress, consistency, consistencyError, loading, error, userId: session.user.id,
+  return { ...catalog, detail, history, hasMore, progress, consistency: consistency?.to === today ? consistency : null, consistencyError, loading, error, userId: session.user.id,
     loadCatalog, saveExercise, archiveExercise, saveTemplate, archiveTemplate,
     swimProgress, saveSwim, findSwimOnDate, loadSwimProgress,
     loadSession, startSession, saveSet, addSessionExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };

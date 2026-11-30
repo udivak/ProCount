@@ -15,7 +15,7 @@ from (values
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4','swimming','2026-10-23','completed',false),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5','strength','2026-10-24','in_progress',false)
 ) v(session_id, kind, day, status, partial)
-join public.workout_templates t on t.kind = v.kind;
+join public.workout_templates t on t.kind = v.kind and t.user_id = '11111111-1111-4111-8111-111111111111';
 insert into public.workout_session_exercises(id, user_id, session_id, exercise_id, position, exercise_name, muscle_group, load_mode, weight_basis, reps_basis, target_sets, rest_seconds)
 values ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2','11111111-1111-4111-8111-111111111111','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
   'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',0,'Press','chest','external','per_hand','per_side',
@@ -50,6 +50,11 @@ begin
   j := public.analytics_workout_summary('2026-10-23','2026-10-23');
   if not j->'swimming' @> '{"sessions":1,"distance_m":0,"sessions_with_distance":0,"pace_seconds_per_100m":null}' then
     raise exception 'swim with unknown distance: %',j;
+  end if;
+  update public.workout_session_exercises set target_sets = '[]';
+  select * into h from public.analytics_workout_history(array['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1'::uuid]);
+  if (h.targets,h.target_positions_recorded,h.additional_sets) is distinct from (1::bigint,1::bigint,2::bigint) then
+    raise exception 'the first set of an added exercise uses its default target slot: %', h;
   end if;
   perform public.set_swim_workout_status(gen_random_uuid(),'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',1,'cancelled');
   j := public.analytics_workout_summary('2026-10-21','2026-10-24');

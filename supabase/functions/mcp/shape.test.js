@@ -136,3 +136,11 @@ test("nutrition averages use raw daily values before rounding", () => {
   assert.deepEqual(result.days.map(day => day.protein_g), [0.1, 0, 0, 0]);
   assert.equal(result.summary.avg_protein_g, 0.1);
 });
+
+test("detailed food rows reach the same goal as exact SQL totals at the decimal boundary", () => {
+  const date = "2026-10-24";
+  const profile = shapeProfile(null, date);
+  const details = shapeNutrition([68.6, 59.8, 31.6].map(protein_g => ({ eaten_on: date, protein_g })), profile, [date], true, 1);
+  assert.equal(details.days[0].protein_goal_met, true);
+  assert.equal(details.summary.days_protein_goal_met, 1);
+});
