@@ -58,7 +58,7 @@ export default function Workouts({ data, onConfirm }) {
     if (view === "progress" && progressExercise) data.loadProgress(progressExercise, progressSince(range), todayLocal(), progressTemplate || null)
       .then((result) => { if (result.error) setMessage("טעינת ההתקדמות נכשלה. נסה שוב."); });
   }, [view, progressExercise, progressTemplate, range]);
-  useEffect(() => { if (view === "progress") data.loadConsistency(); }, [view]);
+  useEffect(() => { if (view === "progress") data.loadConsistency(); }, [view, data.loadConsistency]);
 
   useEffect(() => {
     const refresh = () => {
@@ -74,7 +74,7 @@ export default function Workouts({ data, onConfirm }) {
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
-  }, [view, progressExercise, progressTemplate, range, progressKind, includeCancelled]);
+  }, [view, progressExercise, progressTemplate, range, progressKind, includeCancelled, data.loadConsistency]);
 
   const run = async (operation, success = "נשמר") => {
     if (lock.current) return;
@@ -219,7 +219,11 @@ export default function Workouts({ data, onConfirm }) {
       {data.history.length === 0 && <div style={{ ...card, color: "#8a9994" }}>אין אימונים שהושלמו עדיין.</div>}
       {data.history.map((session) => <button key={session.id} style={{ ...card, color: "#f4f7f6", textAlign: "right", minHeight: 66, font: "700 15px Heebo, sans-serif", cursor: "pointer" }} onClick={() => openSession(session.id)}>
         {session.template_name} <span style={muted}>· {session.performed_on} {session.status === "cancelled" ? "· מבוטל" : session.partial ? "· אימון חלקי" : ""}</span>
-        {session.kind !== "swimming" && <div style={muted}>{session.recorded} סטים נרשמו · {session.targets} סטי יעד</div>}
+        {session.kind !== "swimming" && <div style={muted}>
+          {session.setCounts?.target_positions_recorded ?? 0} מתוך {session.setCounts?.targets ?? 0} סטי יעד
+          {" · "}{session.setCounts?.additional_sets ?? 0} נוספים
+          <br />{session.setCounts?.work_sets ?? 0} עבודה · {session.setCounts?.warmup_sets ?? 0} חימום
+        </div>}
         {session.kind === "swimming" && <div style={{ ...muted, marginTop: 5 }}>{swimLabel(session.swim)}{session.swim?.stroke ? ` · ${SWIM_STROKES[session.swim.stroke]}` : ""}</div>}
       </button>)}
       {data.hasMore && <button style={quiet} onClick={async () => { const r = await data.loadHistory(page + 1, includeCancelled); if (!r.error && r.data !== null) setPage(page + 1); else if (r.error) setMessage("טעינת ההיסטוריה נכשלה."); }}>טען אימונים נוספים</button>}
@@ -252,11 +256,19 @@ export default function Workouts({ data, onConfirm }) {
     </>}
       </div>
       </>}
-          <div style={card}>
-        <strong>עקביות השבוע</strong>
-        <div dir="ltr" style={{ fontSize: 24, fontWeight: 900, color: "#39e6b2", textAlign: "right" }}>{data.consistency.total} / {data.weeklyGoal}</div>
-        <div style={muted}>{data.consistency.partial} אימונים חלקיים · צפייה בתכנית אינה נספרת</div>
-        <div style={{ ...muted, marginTop: 5 }}>{data.consistency.total - (data.consistency.swimming || 0)} כוח · {data.consistency.swimming || 0} שחייה</div>
+      <div style={card}>
+        <strong>עקביות השבוע · מיום ראשון</strong>
+        {data.consistencyError && <div role="alert" style={muted}>טעינת הסיכום נכשלה. <button style={quiet} onClick={data.loadConsistency}>נסה שוב</button></div>}
+        <div dir="ltr" style={{ fontSize: 24, fontWeight: 900, color: "#39e6b2", textAlign: "right" }}>{data.consistency?.sessions ?? "—"} / {data.weeklyGoal}</div>
+        {data.consistency && <>
+          <div style={muted}>{data.consistency.workout_days} ימי אימון · {data.consistency.partial_sessions} אימונים חלקיים</div>
+          <div style={{ ...muted, marginTop: 5 }}>{data.consistency.strength.sessions} כוח · {data.consistency.swimming.sessions} שחייה</div>
+          {data.consistency.strength.sessions > 0 && <div style={muted}>
+            {data.consistency.strength.target_positions_recorded} מתוך {data.consistency.strength.target_sets} סטי יעד
+            {" · "}{data.consistency.strength.additional_sets} נוספים
+            <br />{data.consistency.strength.work_sets} עבודה · {data.consistency.strength.warmup_sets} חימום
+          </div>}
+        </>}
         <details><summary>עריכת יעד שבועי</summary>
         <label style={{ ...muted, display: "block", marginTop: 10 }}>יעד אימונים שבועי<input style={{ ...input, maxWidth: 110 }} type="number" inputMode="numeric" min="1" max="14" value={weeklyDraft} onChange={(event) => setWeeklyDraft(event.target.value)} /></label>
         <button style={{ ...quiet, marginTop: 7 }} onClick={() => { const goal = Number(weeklyDraft); if (Number.isInteger(goal) && goal >= 1 && goal <= 14) run(() => data.setWeeklyGoal(goal), "היעד נשמר"); else setMessage("בחר יעד בין 1 ל־14."); }}>שמור יעד</button></details>

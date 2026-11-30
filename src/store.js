@@ -392,14 +392,16 @@ export function useData(session) {
 }
 
 // Workout data is loaded only after the workout tab opens. History and progress are separate queries.
-export function useWorkouts(session, enabled) {
+export function useWorkouts(session, enabled, today) {
   const [catalog, setCatalog] = useState({ exercises: [], templates: [], items: [], open: null, weeklyGoal: 3 });
   const [detail, setDetail] = useState(null);
   const [history, setHistory] = useState([]);
   const [hasMore, setHasMore] = useState(false);
   const [progress, setProgress] = useState([]);
   const [swimProgress, setSwimProgress] = useState([]);
-  const [consistency, setConsistency] = useState({ total: 0, partial: 0 });
+  const [consistency, setConsistency] = useState(null);
+  const [consistencyError, setConsistencyError] = useState(false);
+  const consistencyRequest = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const progressRequest = useRef(0);
@@ -580,16 +582,16 @@ export function useWorkouts(session, enabled) {
   const loadHistory = async (page = 0, includeCancelled = false) => {
     const revision = page === 0 ? ++historyRequest.current : historyRequest.current;
     const result = await supabase.from("workout_sessions").select("*,workout_swim_details(duration_seconds,distance_m,pool_length_m,length_count,stroke)").in("status", includeCancelled ? ["completed", "cancelled"] : ["completed"])
-      .order("performed_on", { ascending: false }).order("created_at", { ascending: false }).range(page * 20, page * 20 + 20);
+      .order("performed_on", { ascending: false }).order("created_at", { ascending: false }).order("id").range(page * 20, page * 20 + 20);
     if (revision !== historyRequest.current) return { data: null, error: null };
     if (!result.error) {
       const rows = (result.data || []).slice(0, 20).map(({ workout_swim_details, ...row }) => ({ ...row, swim: workout_swim_details }));
       const ids = rows.filter(row => row.kind !== "swimming").map(row => row.id);
-      const counts = ids.length ? await supabase.rpc("workout_history_counts", { p_sessions: ids }) : { data: [] };
+      const counts = ids.length ? await supabase.rpc("analytics_workout_history", { p_sessions: ids }) : { data: [] };
       if (revision !== historyRequest.current) return { data: null, error: null };
       if (counts.error) return counts;
       const bySession = new Map(counts.data.map(row => [row.session_id, row]));
-      const enriched = rows.map(row => ({ ...row, recorded: bySession.get(row.id)?.recorded || 0, targets: bySession.get(row.id)?.targets || 0 }));
+      const enriched = rows.map(row => ({ ...row, setCounts: bySession.get(row.id) }));
       setHistory((old) => page ? [...new Map([...old, ...enriched].map(row => [row.id, row])).values()] : enriched);
       setHasMore((result.data || []).length > 20);
     }
@@ -616,15 +618,14 @@ export function useWorkouts(session, enabled) {
     p_exercise_id: exerciseId, p_before: date, p_exclude_session_id: excludeSessionId,
   });
 
-  const loadConsistency = async () => {
-    const today = todayLocal();
+  const loadConsistency = useCallback(async () => {
+    const revision = ++consistencyRequest.current;
     const start = shiftDate(today, -new Date(`${today}T00:00:00`).getDay());
-    const base = () => supabase.from("workout_sessions").select("id", { count: "exact", head: true })
-      .eq("status", "completed").gte("performed_on", start).lte("performed_on", today);
-    const [all, partial, swimming] = await Promise.all([base(), base().eq("partial", true), base().eq("kind", "swimming")]);
-    if (!all.error && !partial.error && !swimming.error) setConsistency({ total: all.count || 0, partial: partial.count || 0, swimming: swimming.count || 0 });
-    return { error: all.error || partial.error || swimming.error };
-  };
+    const { data, error } = await supabase.rpc("analytics_workout_summary", { p_from: start, p_to: today }, { get: true });
+    if (revision !== consistencyRequest.current) return;
+    setConsistencyError(!!error);
+    if (!error) setConsistency(data);
+  }, [today, session.user.id]);
 
   const findSwimOnDate = async (date) => supabase.from("workout_sessions").select("id")
     .eq("kind", "swimming").eq("performed_on", date).neq("status", "cancelled").maybeSingle();
@@ -673,7 +674,7 @@ export function useWorkouts(session, enabled) {
     return { data: result.data, error: result.error || (!result.data ? new Error("stale") : null) };
   };
 
-  return { ...catalog, detail, history, hasMore, progress, consistency, loading, error, userId: session.user.id,
+  return { ...catalog, detail, history, hasMore, progress, consistency, consistencyError, loading, error, userId: session.user.id,
     loadCatalog, saveExercise, archiveExercise, saveTemplate, archiveTemplate,
     swimProgress, saveSwim, findSwimOnDate, loadSwimProgress,
     loadSession, startSession, saveSet, addSessionExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };

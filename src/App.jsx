@@ -44,7 +44,7 @@ export default function App({ session }) {
   const { entries, foods, goal, waterGoal, today } = data;
 
   const [screen, setScreen] = useState("today");
-  const workouts = useWorkouts(session, screen === "workouts");
+  const workouts = useWorkouts(session, screen === "workouts", today);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [suggested, setSuggested] = useState(null);
   const [addOpen, setAddOpen] = useState(false);

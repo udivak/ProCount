@@ -26,7 +26,7 @@ const loadProfile = async (supabase: any, today = todayIn()) => shapeProfile(
 );
 
 function buildServer(supabase: any) {
-  const server = new McpServer({ name: "procount", version: "1.3.0" });
+  const server = new McpServer({ name: "procount", version: "1.4.0" });
   const tool = (name: string, description: string, inputSchema: any, run: (args: any) => Promise<unknown>, annotations = READ_ONLY) =>
     server.registerTool(name, { description, inputSchema, annotations }, async (args: any) => {
       try {
@@ -105,6 +105,17 @@ function buildServer(supabase: any) {
         return status === "all" ? q : q.eq("status", status);
       });
       return shapeSessions(sessions);
+    });
+
+  tool("get_workout_summary",
+    "Workout counts and distinct workout dates for an inclusive date range (max 366 days). Defaults to completed sessions, including partial sessions. Strength counts planned positions, recorded target positions, additional sets, work sets and warm-ups. Swimming reports total seconds including rests, known meters and weighted seconds per 100m from swims with known distance. Use get_workout_session for detail by ID. Calendar weeks start Sunday; a rolling seven-day range ends on the requested date.",
+    z.object({
+      from: date, to: date,
+      status: z.enum(["completed", "in_progress", "cancelled", "all"]).default("completed"),
+    }),
+    async ({ from, to, status }) => {
+      dateRange(from, to, 366);
+      return one(supabase.rpc("analytics_workout_summary", { p_from: from, p_to: to, p_status: status }, { get: true }));
     });
 
   tool("get_exercise_progress",
