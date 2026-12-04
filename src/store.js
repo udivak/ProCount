@@ -9,6 +9,9 @@ import { findExactFood, insertOrFind, nonNegativeNumber, saveLoggedFood } from "
 import { reconcileDeletedRow } from "./lib/delete.js";
 import { applyReturnedEntry, isValidEntryMealUpdate } from "./lib/meal.js";
 import { confirmsWorkoutSet } from "./lib/workout.js";
+import { confirmsWalkSave } from "./lib/walking.js";
+
+const WALK_DETAILS = "workout_walk_details(environment,distance_m,duration_seconds)";
 
 export const RANGE_DAYS = 35; // trends and day navigation
 
@@ -468,7 +471,7 @@ export function useWorkouts(session, enabled, today) {
 
   const loadSession = async (id) => {
     const [sessionResult, exercisesResult, swimResult] = await Promise.all([
-      supabase.from("workout_sessions").select("*").eq("id", id).maybeSingle(),
+      supabase.from("workout_sessions").select(`*,${WALK_DETAILS}`).eq("id", id).maybeSingle(),
       supabase.from("workout_session_exercises").select("*").eq("session_id", id).order("position"),
       supabase.from("workout_swim_details").select("duration_seconds,distance_m,pool_length_m,length_count,stroke").eq("session_id", id).maybeSingle(),
     ]);
@@ -479,7 +482,9 @@ export function useWorkouts(session, enabled, today) {
       ? await supabase.from("workout_sets").select("*").in("session_exercise_id", exercises.map((item) => item.id)).order("position")
       : { data: [], error: null };
     if (setsResult.error) return { error: setsResult.error };
-    const next = { session: sessionResult.data, exercises, sets: setsResult.data || [], swim: swimResult.data };
+    const { workout_walk_details: walk, ...sessionRow } = sessionResult.data;
+    if (sessionRow.kind === "walking" && !walk) return { error: new Error("missing_walk_details") };
+    const next = { session: sessionRow, exercises, sets: setsResult.data || [], swim: swimResult.data, walk };
     setDetail((old) => old?.session.id === id && old.session.revision > next.session.revision ? old : next);
     return { data: next, error: null };
   };
@@ -578,12 +583,12 @@ export function useWorkouts(session, enabled, today) {
 
   const loadHistory = async (page = 0, includeCancelled = false) => {
     const revision = page === 0 ? ++historyRequest.current : historyRequest.current;
-    const result = await supabase.from("workout_sessions").select("*,workout_swim_details(duration_seconds,distance_m,pool_length_m,length_count,stroke)").in("status", includeCancelled ? ["completed", "cancelled"] : ["completed"])
+    const result = await supabase.from("workout_sessions").select(`*,workout_swim_details(duration_seconds,distance_m,pool_length_m,length_count,stroke),${WALK_DETAILS}`).in("status", includeCancelled ? ["completed", "cancelled"] : ["completed"])
       .order("performed_on", { ascending: false }).order("created_at", { ascending: false }).order("id").range(page * 20, page * 20 + 20);
     if (revision !== historyRequest.current) return { data: null, error: null };
     if (!result.error) {
-      const rows = (result.data || []).slice(0, 20).map(({ workout_swim_details, ...row }) => ({ ...row, swim: workout_swim_details }));
-      const ids = rows.filter(row => row.kind !== "swimming").map(row => row.id);
+      const rows = (result.data || []).slice(0, 20).map(({ workout_swim_details: swim, workout_walk_details: walk, ...row }) => ({ ...row, swim, walk }));
+      const ids = rows.filter(row => row.kind === "strength").map(row => row.id);
       const counts = ids.length ? await supabase.rpc("analytics_workout_history", { p_sessions: ids }) : { data: [] };
       if (revision !== historyRequest.current) return { data: null, error: null };
       if (counts.error) return counts;
@@ -626,6 +631,16 @@ export function useWorkouts(session, enabled, today) {
 
   const findSwimOnDate = async (date) => supabase.from("workout_sessions").select("id")
     .eq("kind", "swimming").eq("performed_on", date).neq("status", "cancelled").maybeSingle();
+
+  const saveWalk = async (attempt) => {
+    const result = await supabase.rpc("save_walk_workout", {
+      p_session_id: attempt.sessionId, p_date: attempt.date, p_environment: attempt.walk.environment,
+      p_distance_m: attempt.walk.distance_m, p_duration_seconds: attempt.walk.duration_seconds, p_timezone: attempt.timezone,
+      p_allow_same_day: attempt.allowSameDay === true,
+    });
+    if (result.error || confirmsWalkSave(result.data, attempt)) return result;
+    return { data: null, error: new Error("unconfirmed_walk") };
+  };
 
   const saveSwim = async (attempt) => {
     const common = { p_request_id: attempt.requestId, p_session_id: attempt.sessionId, p_expected_revision: attempt.expectedRevision };
@@ -673,7 +688,7 @@ export function useWorkouts(session, enabled, today) {
 
   return { ...catalog, detail, history, hasMore, progress, consistency: consistency?.to === today ? consistency : null, consistencyError, loading, error, userId: session.user.id,
     loadCatalog, saveExercise, archiveExercise, saveTemplate, archiveTemplate,
-    swimProgress, saveSwim, findSwimOnDate, loadSwimProgress,
+    swimProgress, saveSwim, findSwimOnDate, loadSwimProgress, saveWalk,
     loadSession, startSession, saveSet, addSessionExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
 }
 

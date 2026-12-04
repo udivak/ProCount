@@ -6,7 +6,9 @@ import WorkoutMuscleGroups from "./WorkoutMuscleGroups.jsx";
 import WorkoutExerciseFields, { blankExercise } from "./WorkoutExerciseFields.jsx";
 import SwimmingSession from "./SwimmingSession.jsx";
 import SwimmingProgress from "./SwimmingProgress.jsx";
+import WalkingSession, { WalkingDetails } from "./WalkingSession.jsx";
 import { swimLabel, SWIM_STROKES } from "../lib/swimming.js";
+import { walkLabel } from "../lib/walking.js";
 
 const card = { border: "1px solid #27302c", borderRadius: 18, background: "#111512", padding: 16 };
 const input = { width: "100%", minWidth: 0, minHeight: 44, border: "1px solid #354039", borderRadius: 11, background: "#171b18", color: "#f4f7f6", font: "700 15px Heebo, sans-serif", padding: "8px 11px" };
@@ -41,7 +43,7 @@ export default function Workouts({ data, onConfirm }) {
   const lock = useRef(false);
   const pendingSessionId = useRef(null);
 
-  const strengthTemplates = data.templates.filter((t) => t.kind !== "swimming");
+  const strengthTemplates = data.templates.filter((t) => t.kind === "strength");
   useEffect(() => { if (!templateId && strengthTemplates[0]) setTemplateId(strengthTemplates[0].id); }, [data.templates, templateId]);
   useEffect(() => { if (!progressExercise && data.exercises[0]) setProgressExercise(data.exercises[0].id); }, [data.exercises, progressExercise]);
   useEffect(() => setWeeklyDraft(data.weeklyGoal), [data.weeklyGoal]);
@@ -131,6 +133,7 @@ export default function Workouts({ data, onConfirm }) {
     const result = await run(() => data.loadSession(id), "");
     if (!result || result.error) return;
     if (result.data.session.kind === "swimming") { setSwimDetail(result.data); setSwimEditorKey((k) => k + 1); setView("swimming"); }
+    else if (result.data.session.kind === "walking") setView("walking-detail");
     else setView("session");
   };
   const editTemplate = (template, focusIndex = null) => setTemplateEditor(template ? {
@@ -188,6 +191,10 @@ export default function Workouts({ data, onConfirm }) {
       <button disabled={busy} style={{ ...card, borderColor: "#315747", color: "#f4f7f6", textAlign: "right", cursor: "pointer", minHeight: 92, fontFamily: "Heebo, sans-serif" }} onClick={() => { setSwimDetail(null); setSwimEditorKey((k) => k + 1); setView("swimming"); }}>
         <strong style={{ color: "#39e6b2", fontSize: 22 }}>שחייה בבריכה</strong><div style={{ ...muted, marginTop: 4 }}>תיעוד אחרי האימון · זמן, מרחק וסגנון</div>
       </button>
+      <button disabled={busy} style={{ ...card, borderColor: "#315747", textAlign: "right", cursor: "pointer", minHeight: 66, fontFamily: "Heebo, sans-serif" }}
+        onClick={() => { setMessage(""); setView("walking"); }}>
+        <strong style={{ color: "#39e6b2", fontSize: 22 }}>הליכה</strong>
+      </button>
       {selected ? <WorkoutMuscleGroups key={selected.id} groups={groupExercisesByMuscle(selectedItems, (item) => data.exercises.find((exercise) => exercise.id === item.exercise_id)?.muscle_group)}
           renderHeading={(item) => <span>{data.exercises.find((exercise) => exercise.id === item.exercise_id)?.name || "תרגיל בארכיון"}</span>}
           renderExercise={(item) => {
@@ -213,18 +220,23 @@ export default function Workouts({ data, onConfirm }) {
       onSave={data.saveSwim} onFindExisting={data.findSwimOnDate} onOpenExisting={openSession} onReload={openSession} onConfirm={onConfirm}
       onBack={() => setView(swimDetail ? "history" : "plan")} onSaved={() => { setMessage("אימון השחייה נשמר"); setView("history"); }} />}
 
+    {view === "walking" && <WalkingSession userId={data.userId} onSave={data.saveWalk}
+      onBack={() => setView("plan")} onSaved={() => { setMessage("ההליכה נשמרה"); setView("history"); }} />}
+    {view === "walking-detail" && data.detail && <WalkingDetails detail={data.detail} onBack={() => setView("history")} />}
+
     {view === "history" && <>
       <label style={{ ...muted, display: "flex", gap: 8, alignItems: "center", minHeight: 44 }}><input type="checkbox" checked={includeCancelled} onChange={(e) => setIncludeCancelled(e.target.checked)} />הצג גם אימונים מבוטלים</label>
       <button style={quiet} onClick={() => setView("plan")}>+ אימון בתאריך קודם</button>
       {data.history.length === 0 && <div style={{ ...card, color: "#8a9994" }}>אין אימונים שהושלמו עדיין.</div>}
       {data.history.map((session) => <button key={session.id} style={{ ...card, color: "#f4f7f6", textAlign: "right", minHeight: 66, font: "700 15px Heebo, sans-serif", cursor: "pointer" }} onClick={() => openSession(session.id)}>
         {session.template_name} <span style={muted}>· {session.performed_on} {session.status === "cancelled" ? "· מבוטל" : session.partial ? "· אימון חלקי" : ""}</span>
-        {session.kind !== "swimming" && <div style={muted}>
+        {session.kind === "strength" && <div style={muted}>
           {session.setCounts?.target_positions_recorded ?? 0} מתוך {session.setCounts?.targets ?? 0} סטי יעד
           {" · "}{session.setCounts?.additional_sets ?? 0} נוספים
           <br />{session.setCounts?.work_sets ?? 0} עבודה · {session.setCounts?.warmup_sets ?? 0} חימום
         </div>}
         {session.kind === "swimming" && <div style={{ ...muted, marginTop: 5 }}>{swimLabel(session.swim)}{session.swim?.stroke ? ` · ${SWIM_STROKES[session.swim.stroke]}` : ""}</div>}
+        {session.kind === "walking" && <div style={{ ...muted, marginTop: 5 }}>{walkLabel(session.walk)}</div>}
       </button>)}
       {data.hasMore && <button style={quiet} onClick={async () => { const r = await data.loadHistory(page + 1, includeCancelled); if (!r.error && r.data !== null) setPage(page + 1); else if (r.error) setMessage("טעינת ההיסטוריה נכשלה."); }}>טען אימונים נוספים</button>}
     </>}
@@ -262,7 +274,7 @@ export default function Workouts({ data, onConfirm }) {
         <div dir="ltr" style={{ fontSize: 24, fontWeight: 900, color: "#39e6b2", textAlign: "right" }}>{data.consistency?.sessions ?? "—"} / {data.weeklyGoal}</div>
         {data.consistency && <>
           <div style={muted}>{data.consistency.workout_days} ימי אימון · {data.consistency.partial_sessions} אימונים חלקיים</div>
-          <div style={{ ...muted, marginTop: 5 }}>{data.consistency.strength.sessions} כוח · {data.consistency.swimming.sessions} שחייה</div>
+          <div style={{ ...muted, marginTop: 5 }}>{data.consistency.strength.sessions} כוח · {data.consistency.swimming.sessions} שחייה · {data.consistency.walking?.sessions ?? 0} הליכה</div>
           {data.consistency.strength.sessions > 0 && <div style={muted}>
             {data.consistency.strength.target_positions_recorded} מתוך {data.consistency.strength.target_sets} סטי יעד
             {" · "}{data.consistency.strength.additional_sets} נוספים

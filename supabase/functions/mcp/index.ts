@@ -86,14 +86,14 @@ function buildServer(supabase: any) {
     })).sort(byName));
 
   tool("get_workout_plan",
-    "The active workout plan: kind strength/swimming, preferred weekday (0=Sunday). Strength templates include ordered exercises, target sets (reps_min/reps_max/load_kg), and rest seconds. Swimming templates have no strength sets and cannot be logged or edited by connector tools.",
+    "The active workout plan: kind strength/swimming/walking, preferred weekday (0=Sunday). Strength templates include ordered exercises, target sets (reps_min/reps_max/load_kg), and rest seconds. Connector writes support strength workouts.",
     z.object({}),
     async () => shapePlan(await one(supabase.from("workout_templates")
       .select("id, revision, name, kind, position, preferred_day, workout_template_exercises(exercise_id, position, target_sets, rest_seconds, notes, training_exercises(name, muscle_group, load_mode, weight_basis, reps_basis, notes))")
       .is("archived_at", null).order("position"))));
 
   tool("list_workout_sessions",
-    "Performed workouts in a date range (max 92 days). Strength: every exercise/set and volume kg. Swimming: duration_seconds (includes rests), optional distance_m, pool length/count and stroke; pace is total time per 100m including rests. Swimming writes are not supported by the connector.",
+    "Performed workouts in a date range (max 92 days). Strength: every exercise/set and volume kg. Swimming: duration_seconds (includes rests), optional distance_m, pool length/count and stroke; pace is total time per 100m including rests. Walking: environment (outdoor or treadmill), distance_m and duration_seconds.",
     z.object({
       from: date, to: date,
       status: z.enum(["completed", "in_progress", "cancelled", "all"]).default("completed"),
@@ -102,7 +102,7 @@ function buildServer(supabase: any) {
       dateRange(from, to, 92);
       const sessions = await readAll(() => {
         const q = supabase.from("workout_sessions")
-          .select("id, revision, template_id, performed_on, template_name, kind, status, partial, notes, created_at, workout_swim_details(duration_seconds, distance_m, pool_length_m, length_count, stroke), workout_session_exercises(id, revision, exercise_id, position, exercise_name, muscle_group, load_mode, weight_basis, reps_basis, status, target_sets, workout_sets(id, revision, position, kind, load_kg, reps, note))")
+          .select("id, revision, template_id, performed_on, template_name, kind, status, partial, notes, created_at, workout_swim_details(duration_seconds, distance_m, pool_length_m, length_count, stroke), workout_walk_details(environment, distance_m, duration_seconds), workout_session_exercises(id, revision, exercise_id, position, exercise_name, muscle_group, load_mode, weight_basis, reps_basis, status, target_sets, workout_sets(id, revision, position, kind, load_kg, reps, note))")
           .gte("performed_on", from).lte("performed_on", to);
         return status === "all" ? q : q.eq("status", status);
       });
@@ -110,7 +110,7 @@ function buildServer(supabase: any) {
     });
 
   tool("get_workout_summary",
-    "Workout counts and distinct workout dates for an inclusive date range (max 366 days). Defaults to completed sessions, including partial sessions. Strength counts planned positions, recorded target positions, additional sets, work sets and warm-ups. Swimming reports total seconds including rests, known meters and weighted seconds per 100m from swims with known distance. Use get_workout_session for detail by ID. Calendar weeks start Sunday; a rolling seven-day range ends on the requested date.",
+    "Workout counts and distinct workout dates for an inclusive date range (max 366 days). Defaults to completed sessions, including partial sessions. Strength counts planned positions, recorded target positions, additional sets, work sets and warm-ups. Swimming reports total seconds including rests, known meters and weighted seconds per 100m from swims with known distance. Walking reports total seconds and meters. Use get_workout_session for detail by ID. Calendar weeks start Sunday; a rolling seven-day range ends on the requested date.",
     z.object({
       from: date, to: date,
       status: z.enum(["completed", "in_progress", "cancelled", "all"]).default("completed"),

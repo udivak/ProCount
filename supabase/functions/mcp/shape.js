@@ -136,6 +136,7 @@ export function shapeSessions(sessions) {
     id: s.id, revision: s.revision, template_id: s.template_id, performed_on: s.performed_on, workout: s.template_name, status: s.status,
     partial: s.partial, notes: s.notes || undefined, kind: s.kind || "strength",
     ...(s.kind === "swimming" && { swim: { ...s.workout_swim_details, pace_per_100m: swimPace(s.workout_swim_details) } }),
+    ...(s.kind === "walking" && { walk: s.workout_walk_details }),
     exercises: [...s.workout_session_exercises].sort(byPosition).map((se) => {
       const sets = [...se.workout_sets].sort(byPosition);
       return {
