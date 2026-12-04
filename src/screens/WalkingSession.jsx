@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { todayLocal, workoutDateLabel } from "../lib/date.js";
+import { todayLocal } from "../lib/date.js";
 import { validateWalk, WALK_ENVIRONMENTS, walkPace, walkTitle } from "../lib/walking.js";
+import { DetailActions, DetailTitle } from "./WorkoutArchive.jsx";
 
 const card = { border: "1px solid #27302c", borderRadius: 18, background: "#111512", padding: 16 };
 const input = { width: "100%", minWidth: 0, minHeight: 44, border: "1px solid #354039", borderRadius: 11, background: "#171b18", color: "#f4f7f6", font: "700 16px Heebo, sans-serif", padding: "8px 11px" };
@@ -13,10 +14,9 @@ export function WalkingDetails({ detail, onBack, backLabel }) {
   const { session, walk } = detail;
   const pace = walkPace(walk);
   return <section aria-label="פרטי הליכה">
-    <button data-workout-back style={quiet} onClick={onBack}>{backLabel}</button>
+    <DetailActions onBack={onBack} backLabel={backLabel} />
     <div style={{ ...card, marginTop: 14 }}>
-      <h2 style={{ margin: "0 0 6px" }}>{walkTitle(walk)}</h2>
-      <div style={muted}>{workoutDateLabel(session.performed_on)}</div>
+      <DetailTitle session={session} title={walkTitle(walk)} />
       {walk && <dl style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12, marginBottom: 0 }}>
         <div><dt style={muted}>מרחק</dt><dd style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>{Number(walk.distance_m) / 1000} ק״מ</dd></div>
         <div><dt style={muted}>משך</dt><dd style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>{Number((walk.duration_seconds / 60).toFixed(2))} דקות</dd></div>

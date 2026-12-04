@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { shiftDate, todayLocal } from "../lib/date.js";
-import { groupExercisesByMuscle, targetReps, workoutLoadLabel } from "../lib/workout.js";
+import { workoutLoadLabel } from "../lib/workout.js";
+import { readWorkoutLocation } from "../lib/workout-reading.js";
 import WorkoutSession from "./WorkoutSession.jsx";
-import WorkoutMuscleGroups from "./WorkoutMuscleGroups.jsx";
+import WorkoutPlan from "./WorkoutPlan.jsx";
 import WorkoutExerciseFields, { blankExercise } from "./WorkoutExerciseFields.jsx";
 import SwimmingSession from "./SwimmingSession.jsx";
 import WalkingSession, { WalkingDetails } from "./WalkingSession.jsx";
@@ -16,45 +17,137 @@ const editorHeader = { position: "sticky", top: -16, zIndex: 1, background: card
 const editorFooter = { position: "sticky", bottom: -16, background: card.background, paddingBlock: 8, marginTop: 12, borderTop: "1px solid #27302c" };
 const blankTemplate = (position) => ({ id: crypto.randomUUID(), name: "", position, preferred_day: null, items: [] });
 const defaultTargets = () => [{ load_kg: null, reps_min: 8, reps_max: 8 }];
+const detailViews = { strength: "strength-detail", walking: "walking-detail", swimming: "swimming-detail" };
+const readViews = Object.values(detailViews);
 
 export default function Workouts({ data, onConfirm, scrollRef }) {
-  const [view, setView] = useState("plan");
-  const [templateId, setTemplateId] = useState("");
+  const locationKey = `workout-location:${data.userId}`;
+  const [initial] = useState(() => {
+    let saved;
+    try { saved = localStorage.getItem(locationKey); } catch { /* storage is optional */ }
+    return readWorkoutLocation(saved, todayLocal());
+  });
+  const [view, setView] = useState(initial.detail?.id ? "restore-detail" : initial.tab);
+  const [templateId, setTemplateId] = useState(initial.templateId || "");
+  const [historySettings, setHistorySettings] = useState(initial.history || {});
+  const [progressSettings, setProgressSettings] = useState(initial.progress || {});
+  const [planSettings, setPlanSettings] = useState(initial.plan || {});
+  const [readingId, setReadingId] = useState(initial.detail?.id || null);
   const [exerciseEditor, setExerciseEditor] = useState(null);
   const [templateEditor, setTemplateEditor] = useState(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [retroDate, setRetroDate] = useState(() => shiftDate(todayLocal(), -1));
   const [formDate, setFormDate] = useState(null);
-  const [origin, setOrigin] = useState("plan");
-  const [focusedExercise, setFocusedExercise] = useState(null);
+  const [origin, setOrigin] = useState(initial.tab);
+  const [focusedExercise, setFocusedExercise] = useState(initial.detail?.exerciseId || null);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [swimEditorKey, setSwimEditorKey] = useState(0);
-  const originLocation = useRef(null);
+  const originLocation = useRef(initial.source);
   const editorLocation = useRef(null);
-  const scrollTarget = useRef(null);
+  const scrollTarget = useRef(initial.location || { top: 0 });
+  const currentLocation = useRef(initial.location || { top: 0 });
+  const snapshot = useRef(null);
   const screenRef = useRef(null);
-  const [last, setLast] = useState({});
   const lock = useRef(false);
   const pendingSessionId = useRef(null);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
 
   const strengthTemplates = data.templates.filter((t) => t.kind === "strength");
   useEffect(() => { if (!templateId && strengthTemplates[0]) setTemplateId(strengthTemplates[0].id); }, [data.templates, templateId]);
+  const isReading = view === "restore-detail" || readViews.includes(view);
+  const isEditingDetail = view === "strength-edit" || view === "swimming-edit";
+  const saveLocation = () => {
+    if (!snapshot.current || initial.date !== todayLocal()) return;
+    try {
+      const { location, ...saved } = snapshot.current;
+      localStorage.setItem(locationKey, JSON.stringify({ ...saved, location: location || currentLocation.current }));
+    } catch { /* storage is optional */ }
+  };
   useLayoutEffect(() => {
-    if (!scrollTarget.current) return;
-    const { top, focus } = scrollTarget.current;
-    scrollTarget.current = null;
-    if (scrollRef.current) scrollRef.current.scrollTop = top;
-    const target = focus?.isConnected ? focus : screenRef.current?.querySelector("[data-workout-back]");
-    target?.focus({ preventScroll: true });
+    snapshot.current = {
+      date: initial.date, tab: Object.hasOwn(tabLabels, view) ? view : origin,
+      detail: (isReading || isEditingDetail) && readingId ? { id: readingId, exerciseId: focusedExercise } : null,
+      source: originLocation.current, history: historySettings, progress: progressSettings, plan: planSettings, templateId,
+      location: isEditingDetail ? editorLocation.current : isReading || Object.hasOwn(tabLabels, view) ? null : originLocation.current || { top: 0 },
+    };
+    saveLocation();
+  });
+
+  useLayoutEffect(() => {
+    const screen = screenRef.current;
+    const scroller = scrollRef.current;
+    if (!screen || !scroller) return;
+    let saveTimer;
+    const capture = () => {
+      if (scrollTarget.current) return;
+      currentLocation.current = { ...currentLocation.current, top: scroller.scrollTop };
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveLocation, 100);
+    };
+    const flush = () => {
+      capture();
+      clearTimeout(saveTimer);
+      saveLocation();
+    };
+    const focus = (event) => {
+      if (scrollTarget.current || event.target.closest("[data-workout-editor]")) return;
+      currentLocation.current = { ...currentLocation.current, focus: event.target.dataset.workoutFocus };
+      flush();
+    };
+    scroller.addEventListener("scroll", capture, { passive: true });
+    screen.addEventListener("focusin", focus);
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      clearTimeout(saveTimer);
+      saveLocation();
+      scroller.removeEventListener("scroll", capture);
+      screen.removeEventListener("focusin", focus);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", flush);
+    };
+  }, [locationKey, scrollRef]);
+
+  useLayoutEffect(() => {
+    if (!scrollTarget.current || view === "restore-detail") return;
+    const screen = screenRef.current;
+    const scroller = scrollRef.current;
+    let frame;
+    const restore = () => {
+      cancelAnimationFrame(frame);
+      if (!scrollTarget.current || !screen || !scroller ||
+        (["history", "progress"].includes(view) && !screen.querySelector(`[data-workout-ready="${view}"]`)) ||
+        (view === "plan" && !screen.querySelector("[data-workout-plan-ready]"))) return;
+      frame = requestAnimationFrame(() => {
+        const location = scrollTarget.current;
+        if (!location) return;
+        const target = location.focus && [...screen.querySelectorAll("[data-workout-focus]")]
+          .find((element) => element.dataset.workoutFocus === location.focus && element.getClientRects().length);
+        const fallback = screen.querySelector("[data-workout-back]") || (location.focus &&
+          screen.querySelector(`[data-workout-focus="${view}-start"], [data-workout-focus^="progress-kind-"][aria-pressed="true"]`));
+        if (!target && location.focus && fallback) scroller.scrollTop = 0;
+        else if (typeof location.top === "number") scroller.scrollTop = location.top;
+        else target?.scrollIntoView({ block: "nearest" });
+        (target || fallback)?.focus({ preventScroll: true });
+        currentLocation.current = { top: scroller.scrollTop, focus: (target || fallback)?.dataset.workoutFocus };
+        scrollTarget.current = null;
+        saveLocation();
+      });
+    };
+    const observer = new MutationObserver(restore);
+    observer.observe(screen, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-workout-ready", "data-workout-plan-ready"] });
+    restore();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [view, scrollRef]);
 
   const go = (next, location = null) => {
     scrollTarget.current = location || { top: 0 };
+    currentLocation.current = scrollTarget.current;
     setView(next);
   };
   const rememberOrigin = (tab, focus) => {
-    originLocation.current = { top: scrollRef.current?.scrollTop || 0, focus };
+    originLocation.current = { top: scrollRef.current?.scrollTop || 0, focus: focus?.dataset.workoutFocus };
     setOrigin(tab);
   };
   const back = () => {
@@ -62,13 +155,34 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
     go(origin, originLocation.current);
   };
   const rememberDetails = (next) => {
-    editorLocation.current = { top: scrollRef.current?.scrollTop || 0, focus: document.activeElement };
+    editorLocation.current = { top: scrollRef.current?.scrollTop || 0, focus: "detail-actions" };
     go(next);
   };
   const backToDetails = (next) => {
     setMessage("");
     go(next, editorLocation.current);
   };
+
+  useEffect(() => {
+    if (view !== "restore-detail") return;
+    let active = true;
+    const fail = (error) => {
+      if (!active) return;
+      if (error?.message === "missing_session") {
+        setMessage("האימון כבר לא זמין.");
+        setReadingId(null);
+        go(origin, originLocation.current);
+      } else setMessage("טעינת האימון נכשלה. אפשר לנסות שוב.");
+    };
+    data.loadSession(readingId).then(({ data: loaded, error }) => {
+      if (!active) return;
+      if (error) return fail(error);
+      const { kind, status } = loaded.session;
+      if (!detailViews[kind] || status === "in_progress") return fail(new Error("missing_session"));
+      go(detailViews[kind], currentLocation.current);
+    }).catch(fail);
+    return () => { active = false; };
+  }, [view, readingId, restoreAttempt]);
 
   useEffect(() => {
     const refresh = () => {
@@ -131,12 +245,6 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
 
   const selected = strengthTemplates.find((item) => item.id === templateId) || strengthTemplates[0];
   const selectedItems = data.items.filter((item) => item.template_id === selected?.id).sort((a, b) => a.position - b.position);
-  useEffect(() => {
-    let alive = true;
-    if (view === "plan" && selectedItems.length) Promise.all(selectedItems.map(async (item) => [item.id, await data.loadPrevious(item.exercise_id, todayLocal())]))
-      .then((results) => { if (alive) setLast(Object.fromEntries(results.map(([id, result]) => [id, result.data || []]))); });
-    return () => { alive = false; };
-  }, [view, selected?.id, data.items]);
   const start = async (date, focus) => {
     if (!selected || !date || date > data.today) return;
     if (data.open) return openSession(data.open.id, focus);
@@ -157,9 +265,9 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
     if (Object.hasOwn(tabLabels, view)) rememberOrigin(view, focus);
     setFocusedExercise(exerciseId);
     const { kind, status } = result.data.session;
-    if (kind === "swimming") go("swimming-detail");
-    else if (kind === "walking") go("walking-detail");
-    else go(status === "in_progress" ? "session" : "strength-detail");
+    setReadingId(status === "in_progress" ? null : id);
+    if (status === "in_progress") go("session");
+    else go(detailViews[kind], exerciseId ? { focus: `exercise-${exerciseId}` } : null);
   };
   const openCardioForm = (kind, date, focus) => {
     if (view === "plan") rememberOrigin("plan", focus);
@@ -222,8 +330,8 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
     else if (kind === "walking" || kind === "swimming") openCardioForm(kind, date);
   };
 
-  return <div ref={screenRef} style={{ display: "flex", flexDirection: "column", gap: 14, paddingTop: 4 }}>
-    <div role="tablist" aria-label="אימונים" onKeyDown={navigateTabs} style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 5, ...card, padding: 5 }}>
+  return <div ref={screenRef} style={{ display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%", gap: 14, paddingTop: 4 }}>
+    <div role="tablist" aria-label="אימונים" onKeyDown={navigateTabs} style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 5, ...card, padding: 5 }}>
       {Object.entries(tabLabels).map(([key, label]) =>
         <button key={key} role="tab" aria-selected={activeTab === key} tabIndex={activeTab === key ? 0 : -1} disabled={busy} onClick={() => moveTab(key)}
           style={{ ...quiet, border: 0, background: activeTab === key ? "#1a332b" : "transparent", color: activeTab === key ? "#39e6b2" : "#a0ada7", paddingInline: 4 }}>{label}</button>)}
@@ -232,47 +340,15 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
     {data.error && <div role="alert" style={{ ...card, color: "#fb8b91" }}>נתוני האימונים לא נטענו. בדוק את החיבור ואת מיגרציית האימונים. <button style={quiet} onClick={data.loadCatalog}>נסה שוב</button></div>}
     {data.loading && view === "plan" && !data.templates.length && <div role="status" style={muted}>טוען אימונים…</div>}
 
-    {view === "plan" && !data.error && <>
-      {data.open && <button disabled={busy} style={button} onClick={(event) => openSession(data.open.id, event.currentTarget)}>המשך אימון · {data.open.template_name}
-        {data.detail?.session.id === data.open.id && <span> · {data.detail.sets.length} סטים נרשמו</span>}</button>}
-      <div role="group" aria-label="תיעוד פעילות" style={controls}>
-        <button style={{ ...quiet, flex: 1 }} disabled={busy} onClick={(event) => openCardioForm("walking", null, event.currentTarget)}>תיעוד הליכה</button>
-        <button style={{ ...quiet, flex: 1 }} disabled={busy} onClick={(event) => openCardioForm("swimming", null, event.currentTarget)}>תיעוד שחייה</button>
-      </div>
-      <div style={controls}>
-        {strengthTemplates.map((template) => <button key={template.id} onClick={() => setTemplateId(template.id)} aria-pressed={selected?.id === template.id}
-          style={selected?.id === template.id ? button : quiet}>{template.name}</button>)}
-      </div>
-      {selected && <>
-        <div style={{ ...card, borderColor: "#315747" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}><div><strong style={{ fontSize: 20 }}>{selected.name}</strong><div style={muted}>{selectedItems.length} תרגילים</div></div><button style={quiet} onClick={() => editTemplate(selected)}>עריכת תכנית</button></div>
-          {!data.open && <button style={{ ...button, width: "100%", marginTop: 12 }} disabled={busy || !selectedItems.length}
-            onClick={(event) => start(data.today, event.currentTarget)}>התחל אימון</button>}
-        </div>
-      </>}
-      {selected ? <WorkoutMuscleGroups key={selected.id} groups={groupExercisesByMuscle(selectedItems, (item) => data.exercises.find((exercise) => exercise.id === item.exercise_id)?.muscle_group)}
-          renderHeading={(item) => <span>{data.exercises.find((exercise) => exercise.id === item.exercise_id)?.name || "תרגיל בארכיון"}</span>}
-          renderExercise={(item) => {
-          const exercise = data.exercises.find((entry) => entry.id === item.exercise_id);
-          const prior = last[item.id];
-          return <div><div style={muted}>{item.target_sets.length} סטים · מנוחה {item.rest_seconds} שניות בין הסטים</div>
-            <table aria-label={`סטים מתוכננים: ${exercise?.name || "תרגיל בארכיון"}`} style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", marginBlock: 12 }}>
-              <thead><tr><th scope="col" style={{ ...setCell, ...muted, width: "20%" }}>סט</th><th scope="col" style={{ ...setCell, ...muted }}>ק״ג{exercise?.load_mode === "assisted" ? " סיוע" : ""}{exercise?.weight_basis === "per_hand" ? " לכל יד" : ""}</th><th scope="col" style={{ ...setCell, ...muted }}>חזרות{exercise?.reps_basis === "per_side" ? " לכל צד" : ""}</th></tr></thead>
-              <tbody>{item.target_sets.map((target, index) => <tr key={index}><th scope="row" style={{ ...setCell, color: "#8ff0ce" }}>{index + 1}</th><td style={setCell}><bdi>{workoutLoadLabel(target.load_kg, exercise?.load_mode)}</bdi></td><td style={setCell}><bdi dir="ltr">{targetReps(target)}</bdi></td></tr>)}</tbody>
-            </table>
-            <div style={muted}>פעם קודמת: {prior?.length ? `${prior[0].performed_on} · ${prior.map((set) => `${set.load_kg ?? "משקל גוף"} × ${set.reps}`).join(" · ")}` : "אין תיעוד"}</div>
-            <button style={{ ...quiet, marginTop: 10 }} onClick={() => editTemplate(selected, selectedItems.indexOf(item))}>ערוך סטים</button>
-            {exercise && !exercise.archived_at && <button style={{ ...quiet, marginTop: 10 }} onClick={() => setExerciseEditor({ ...exercise, equipment: exercise.equipment || "", notes: exercise.notes || "", current: exercise })}>ערוך תרגיל: {exercise.name}</button>}
-          </div>;
-        }} /> : !data.loading && <div style={{ ...card, ...muted }}>אין תכנית כוח. אפשר ליצור תכנית ולהוסיף לה תרגילים.</div>}
-      <div style={controls}>
-        <button style={quiet} onClick={() => editTemplate(null)}>+ יצירת תכנית כוח</button>
-        <button style={quiet} onClick={() => setExerciseEditor(blankExercise())}>+ תרגיל אישי</button>
-      </div>
-    </>}
+    {view === "plan" && (data.loaded || data.error) && <span hidden data-workout-plan-ready="" />}
+    {view === "plan" && !data.error && <WorkoutPlan data={data} busy={busy} templates={strengthTemplates}
+      selected={selected} items={selectedItems} settings={planSettings} onSettings={setPlanSettings} onSelect={setTemplateId}
+      onStart={start} onResume={openSession} onCardio={openCardioForm} onEditTemplate={editTemplate}
+      onEditExercise={(exercise) => setExerciseEditor({ ...exercise, equipment: exercise.equipment || "", notes: exercise.notes || "", current: exercise })}
+      onNewExercise={() => setExerciseEditor(blankExercise())} />}
 
     <div hidden={view !== "history"}>
-      <WorkoutHistory active={view === "history"} data={data} revision={historyRevision} onOpen={openSession}
+      <WorkoutHistory active={view === "history"} data={data} revision={historyRevision} settings={historySettings} onSettings={setHistorySettings} onOpen={openSession}
         onRecord={(event) => {
           if (lock.current) return;
           rememberOrigin("history", event.currentTarget);
@@ -283,7 +359,7 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
     </div>
 
     <div hidden={view !== "progress"}>
-      <WorkoutProgress active={view === "progress"} data={data} templates={strengthTemplates} onOpen={openSession}
+      <WorkoutProgress active={view === "progress"} data={data} templates={data.progressTemplates || []} settings={progressSettings} onSettings={setProgressSettings} onOpen={openSession}
         onSaveGoal={(goal) => run(() => data.setWeeklyGoal(goal), "היעד נשמר")} />
     </div>
 
@@ -306,7 +382,12 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
       </form>
     </section>}
 
-    {view === "strength-detail" && detail && <StrengthDetails key={detail.session.id} detail={detail} initialExerciseId={focusedExercise}
+    {view === "restore-detail" && (message ? <div style={controls}>
+      <button style={button} onClick={() => { setMessage(""); setRestoreAttempt((value) => value + 1); }}>נסה שוב</button>
+      <button style={quiet} onClick={back}>{backLabel}</button>
+    </div> : <div role="status" style={muted}>טוען את פרטי האימון…</div>)}
+
+    {view === "strength-detail" && detail?.session.id === readingId && <StrengthDetails key={detail.session.id} detail={detail} expanded={focusedExercise} onExpand={setFocusedExercise}
       onBack={back} backLabel={backLabel} onEdit={(id) => { setFocusedExercise(id); rememberDetails("strength-edit"); }} />}
 
     {(view === "session" || view === "strength-edit") && detail && <WorkoutSession key={detail.session.id}
@@ -325,7 +406,7 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
         savedHistory("האימון נשמר");
       }} />}
 
-    {view === "swimming-detail" && detail && <SwimmingDetails detail={detail} onBack={back} backLabel={backLabel}
+    {view === "swimming-detail" && detail?.session.id === readingId && <SwimmingDetails detail={detail} onBack={back} backLabel={backLabel}
       onEdit={() => rememberDetails("swimming-edit")} />}
     {(view === "swimming" || view === "swimming-edit") && <SwimmingSession key={`${view}-${swimEditorKey}`}
       detail={view === "swimming-edit" ? detail : null} userId={data.userId} initialDate={formDate}
@@ -346,7 +427,7 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
 
     {view === "walking" && <WalkingSession userId={data.userId} initialDate={formDate || data.today} onSave={data.saveWalk}
       onBack={() => formDate ? go("retro") : back()} onSaved={() => savedHistory("ההליכה נשמרה")} />}
-    {view === "walking-detail" && detail && <WalkingDetails detail={detail} onBack={back} backLabel={backLabel} />}
+    {view === "walking-detail" && detail?.session.id === readingId && <WalkingDetails detail={detail} onBack={back} backLabel={backLabel} />}
 
     {exerciseEditor && <div data-workout-editor onKeyDown={closeEditor} role="dialog" aria-modal="true" aria-label="עריכת תרגיל" style={{ ...card, position: "fixed", inset: "8% max(12px, calc((100vw - 456px)/2)) 8%", zIndex: 50, overflowY: "auto", boxShadow: "0 0 0 100vmax rgba(0,0,0,.7)" }}>
       <div style={editorHeader}>

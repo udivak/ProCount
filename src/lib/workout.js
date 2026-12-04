@@ -60,7 +60,7 @@ export function progressPoints(rows) {
   for (const row of rows) {
     const key = row.session_exercise_id;
     if (!groups.has(key)) groups.set(key, { sessionId: row.session_id, date: row.performed_on,
-      template: row.template_name, mode: row.load_mode, sets: [] });
+      template: row.template_name, templateId: row.template_id, mode: row.load_mode, sets: [] });
     groups.get(key).sets.push(row);
   }
   return [...groups.values()].map((point) => {

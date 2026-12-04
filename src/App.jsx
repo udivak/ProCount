@@ -209,7 +209,7 @@ export default function App({ session }) {
     }
   }, [addOpen]);
 
-  useEffect(() => { if (appScrollRef.current) appScrollRef.current.scrollTop = 0; }, [screen]);
+  useEffect(() => { if (screen !== "workouts" && appScrollRef.current) appScrollRef.current.scrollTop = 0; }, [screen]);
 
   // ponytail: nav clamped to the loaded window; fetch older entries on demand if you ever need >35 days back.
   const oldest = lastNDates(RANGE_DAYS)[0];
