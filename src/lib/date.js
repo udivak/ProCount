@@ -12,6 +12,13 @@ export function headerDate(d = new Date()) {
   return new Intl.DateTimeFormat("he-IL", { weekday: "long", day: "numeric", month: "long" }).format(d);
 }
 
+export function workoutDateLabel(date) {
+  return new Intl.DateTimeFormat("he-IL", {
+    weekday: "short", day: "numeric", month: "short",
+    ...(date.startsWith(String(new Date().getFullYear())) ? {} : { year: "numeric" }),
+  }).format(new Date(date + "T00:00:00"));
+}
+
 // Last n local dates (YYYY-MM-DD), oldest first, ending today.
 export function lastNDates(n, from = new Date()) {
   const out = [];

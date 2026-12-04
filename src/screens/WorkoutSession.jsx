@@ -80,7 +80,7 @@ function SetRow({ item, position, target, previous, priorToday, saved, userId, s
   </fieldset>;
 }
 
-export default function WorkoutSession({ data, busy, run, onBack, onFinish, onConfirm }) {
+export default function WorkoutSession({ data, busy, run, onBack, onFinish, onConfirm, initialExerciseId, backLabel = "חזרה" }) {
   const { session, exercises, sets } = data.detail;
   const [previous, setPrevious] = useState({});
   const prefix = `workout-draft:${data.userId}:${session.id}:`;
@@ -91,11 +91,16 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     catch { return []; }
   });
   const [focus, setFocus] = useState(() => {
+    const initialExercise = exercises.find((exercise) => exercise.id === initialExerciseId);
+    if (initialExercise) {
+      const initialSet = sets.find((set) => set.session_exercise_id === initialExerciseId);
+      return { exerciseId: initialExercise.id, position: initialSet?.position ?? 0 };
+    }
     let location;
     try { location = JSON.parse(localStorage.getItem(locationKey)); } catch { /* use draft */ }
     return workoutFocus(exercises, sets, [...drafts(), ...(location ? [location] : [])]);
   });
-  const [listOpen, setListOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(session.status === "completed" && !initialExerciseId && !focus);
   const select = (next) => {
     setFocus(next);
     setListOpen(false);
@@ -178,9 +183,9 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
 
     <div style={{ ...card, borderColor: "#315747" }}>
       <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", gap:8}}>
-        <strong style={{ fontSize: 22 }}>{session.template_name}</strong><button style={quiet} onClick={onBack}>חזרה</button>
+        <strong style={{ fontSize: 22 }}>{session.template_name}</strong><button data-workout-back style={quiet} disabled={busy || pendingSets > 0} onClick={onBack}>{backLabel}</button>
       </div>
-      <div style={muted}>{session.status === "cancelled" ? "אימון מבוטל" : session.status === "completed" ? "אימון שהושלם" : "אימון פתוח"}{session.partial ? " · חלקי" : ""} · {progress.saved}/{progress.total} סטי יעד</div>
+      <div style={muted}>{session.status === "cancelled" ? "אימון מבוטל" : session.status === "completed" ? "עריכת אימון שהושלם" : "אימון פתוח"}{session.partial ? " · חלקי" : ""} · {progress.saved}/{progress.total} סטי יעד</div>
       <details><summary>אפשרויות אימון</summary>
       <label style={{ ...muted, display: "block", marginTop: 12 }}>תאריך האימון<input type="date" value={date} max={todayLocal()} onChange={(event) => setDate(event.target.value)} style={input} /></label>
       {date !== session.performed_on && <button style={{ ...quiet, marginTop: 8 }} onClick={saveDate}>שמור תאריך</button>}
@@ -192,14 +197,19 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     </div>
     {addingExercise && <AddWorkoutExercise sessionId={session.id} sessionExercises={exercises} catalog={data.exercises}
       onAdd={data.addSessionExercise} onAdded={exerciseAdded} onClose={() => setAddingExercise(false)} />}
-    <button style={quiet} aria-expanded={listOpen} disabled={pendingSets > 0} onClick={() => setListOpen(!listOpen)}>רשימת תרגילים</button>
+    <button style={{ ...quiet, textAlign: "start", background: card.background, borderColor: card.border }} aria-expanded={listOpen}
+      aria-controls="active-workout-exercises" disabled={pendingSets > 0} onClick={() => setListOpen(!listOpen)}>
+      <span aria-hidden="true">{listOpen ? "▾ " : "◂ "}</span>{listOpen ? "הסתר תרגילים" : "בחר תרגיל"}
+    </button>
+    <div id="active-workout-exercises" hidden={!listOpen}>
     {listOpen && exercises.map(exercise => {
       const progress = targetSetProgress([exercise], sets);
-      return <button key={exercise.id} style={quiet} aria-pressed={item?.id === exercise.id} onClick={() => chooseExercise(exercise)}>
+      return <button key={exercise.id} style={{ ...quiet, width: "100%", marginBottom: 6 }} aria-pressed={item?.id === exercise.id} onClick={() => chooseExercise(exercise)}>
         {exercise.exercise_name} · {exercise.status === "skipped" ? "דולג" : progress.saved === progress.total ? "הושלם" : `${progress.saved}/${progress.total}`}
         {item?.id === exercise.id && " · פעיל"}
       </button>;
     })}
+    </div>
     {item && <section style={card}>
       <strong style={{ fontSize: 21 }}>{item.exercise_name}</strong>
       {item.notes && <div style={muted}>{item.notes}</div>}

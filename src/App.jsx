@@ -673,7 +673,7 @@ export default function App({ session }) {
         {screen === "trends" && <Trends goal={goal} streak={data.proteinStreak} avg={vm.avg} bars={vm.bars} goalY={vm.goalY} calAvg={vm.calAvg} heading={vm.heading} range={chartRange} onRange={setChartRange} />}
         {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}
         {screen === "mealPlan" && <MealPlan />}
-        {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} />}
+        {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} scrollRef={appScrollRef} />}
       </div>
 
       {!addOpen && !settingsOpen && !editFood && !selectedEntry && !confirm && screen === "trends" && (

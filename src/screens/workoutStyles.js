@@ -1,0 +1,10 @@
+export const card = { border: "1px solid #27302c", borderRadius: 18, background: "#111512", padding: 16 };
+export const input = { width: "100%", minWidth: 0, minHeight: 44, border: "1px solid #354039", borderRadius: 11, background: "#171b18", color: "#f4f7f6", font: "700 16px Heebo, sans-serif", padding: "8px 11px" };
+export const button = { minHeight: 44, border: "1px solid #39e6b2", borderRadius: 12, background: "#39e6b2", color: "#03120d", font: "800 14px Heebo, sans-serif", padding: "8px 13px", cursor: "pointer" };
+export const quiet = { ...button, background: "#17231e", color: "#8ff0ce", borderColor: "#315747" };
+export const muted = { color: "#a0ada7", fontSize: 13 };
+export const stack = { display: "grid", gap: 12 };
+export const controls = { display: "flex", flexWrap: "wrap", gap: 8 };
+export const setCell = { padding: "10px 6px", borderBottom: "1px solid #27302c", textAlign: "center", fontVariantNumeric: "tabular-nums" };
+export const rowButton = { ...card, ...button, borderRadius: 14, textAlign: "start", color: "#f4f7f6", background: card.background, border: card.border, display: "flex", alignItems: "center", gap: 12, justifyContent: "space-between", width: "100%" };
+export const activityKinds = [["strength", "כוח"], ["walking", "הליכה"], ["swimming", "שחייה"]];

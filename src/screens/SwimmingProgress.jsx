@@ -1,8 +1,10 @@
 import { SWIM_STROKES, swimPace, swimSummary, swimLabel } from "../lib/swimming.js";
 
-const card = { border: "1px solid #27302c", borderRadius: 18, background: "#111512", padding: 16 };
+import { workoutDateLabel } from "../lib/date.js";
+import { card, rowButton } from "./workoutStyles.js";
 
 export default function SwimmingProgress({ sessions, onOpen }) {
+  if (!sessions.length) return <div style={card}>אין אימוני שחייה בתקופה הזאת. אפשר לבחור תקופה אחרת.</div>;
   const totals = swimSummary(sessions);
   return <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
     <div style={card}>
@@ -12,10 +14,11 @@ export default function SwimmingProgress({ sessions, onOpen }) {
       </div>
       <p style={{ color: "#8a9994", fontSize: 13, marginBottom: 0 }}>מרחק תועד ב־{totals.withDistance} מתוך {totals.count} אימונים. הקצב כולל מנוחות.</p>
     </div>
-    {!sessions.length && <div style={card}>אין אימוני שחייה בתקופה הזאת.</div>}
-    {sessions.map((session) => <button key={session.id} onClick={() => onOpen(session.id)} style={{ ...card, color: "#f4f7f6", font: "700 15px Heebo, sans-serif", textAlign: "right", cursor: "pointer", minHeight: 70 }}>
-      <div>{session.performed_on} · {swimLabel(session.swim)}</div>
+    {sessions.map((session) => <button key={session.id} onClick={(event) => onOpen(session.id, event.currentTarget)} style={rowButton}>
+      <span>
+      <div>{workoutDateLabel(session.performed_on)} · {swimLabel(session.swim)}</div>
       <div style={{ color: "#8a9994", fontSize: 13, marginTop: 5 }}>{SWIM_STROKES[session.swim?.stroke] || "ללא סגנון"}{swimPace(session.swim) ? ` · ${swimPace(session.swim)} ל־100 מ׳ כולל מנוחות` : ""}</div>
+      </span><span aria-hidden="true" style={{ color: "#8ff0ce", fontSize: 22 }}>‹</span>
     </button>)}
   </div>;
 }

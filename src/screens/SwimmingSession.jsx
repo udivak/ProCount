@@ -8,7 +8,7 @@ const button = { minHeight: 44, border: "1px solid #39e6b2", borderRadius: 12, b
 const quiet = { ...button, background: "#17231e", color: "#8ff0ce", borderColor: "#315747" };
 const muted = { color: "#8a9994", fontSize: 13 };
 
-export default function SwimmingSession({ detail, userId, onSave, onBack, onOpenExisting, onFindExisting, onReload, onConfirm, onSaved }) {
+export default function SwimmingSession({ detail, userId, initialDate, onSave, onBack, onOpenExisting, onFindExisting, onReload, onConfirm, onSaved }) {
   const current = detail?.session;
   const key = `swim-draft:${userId}:${current?.id || "new"}`;
   const [initial] = useState(() => {
@@ -17,8 +17,10 @@ export default function SwimmingSession({ detail, userId, onSave, onBack, onOpen
       return stored?.attempt || stored?.baseRevision === (current?.revision || 0) ? stored : null;
     } catch { return null; }
   });
-  const [draft, setDraft] = useState(initial?.draft || {
-    date: current?.performed_on || todayLocal(), minutes: detail?.swim ? String(Math.floor(detail.swim.duration_seconds / 60)) : "",
+  const [draft, setDraft] = useState(() => initial?.draft
+    ? { ...initial.draft, date: (current || initial.attempt ? null : initialDate) || initial.draft.date }
+    : {
+    date: current?.performed_on || initialDate || todayLocal(), minutes: detail?.swim ? String(Math.floor(detail.swim.duration_seconds / 60)) : "",
     seconds: detail?.swim ? String(detail.swim.duration_seconds % 60) : "0", distanceMode: detail?.swim?.length_count ? "lengths" : "manual",
     distance: detail?.swim?.distance_m ?? "", poolLength: detail?.swim?.pool_length_m ?? "25", lengths: detail?.swim?.length_count ?? "",
     stroke: detail?.swim?.stroke || "", notes: current?.notes || "",
@@ -77,7 +79,7 @@ export default function SwimmingSession({ detail, userId, onSave, onBack, onOpen
     confirmLabel: cancelled ? "שחזר אימון" : "בטל אימון", onConfirm: async () => (await save(cancelled ? "completed" : "cancelled")).error ? "העדכון לא הושלם. סגור חלון זה ופעל לפי ההודעה בטופס." : "" });
 
   return <section style={{ display: "flex", flexDirection: "column", gap: 14 }} aria-label="סיכום אימון שחייה">
-    <button style={{ ...quiet, alignSelf: "start" }} disabled={busy} onClick={onBack}>חזרה</button>
+    <button data-workout-back style={{ ...quiet, alignSelf: "start" }} disabled={busy} onClick={onBack}>חזרה</button>
     <div style={{ ...card, borderColor: "#315747" }}>
       <h2 style={{ margin: "0 0 6px", fontSize: 24 }}>שחייה בבריכה</h2>
       <div style={muted}>{cancelled ? "אימון מבוטל · הסיכום נשמר" : current ? "סיכום האימון · אפשר לעדכן את הביצוע" : "סיכום אחרי האימון · מתעדים רק מה שבוצע"}</div>
@@ -93,9 +95,6 @@ export default function SwimmingSession({ detail, userId, onSave, onBack, onOpen
         <label style={muted}>דקות<input style={input} dir="ltr" type="number" inputMode="numeric" min="0" max="1440" step="1" value={draft.minutes} onChange={(e) => change({ minutes: e.target.value })} /></label>
         <label style={muted}>שניות<input style={input} dir="ltr" type="number" inputMode="numeric" min="0" max="59" step="1" value={draft.seconds} onChange={(e) => change({ seconds: e.target.value })} /></label>
       </div></div>
-      <label style={muted}>איך לתעד מרחק?<select style={input} value={draft.distanceMode} onChange={(e) => change({ distanceMode: e.target.value })}>
-        <option value="manual">מרחק במטרים / ללא מרחק</option><option value="lengths">חישוב לפי אורכי בריכה</option>
-      </select></label>
       {draft.distanceMode === "manual" ? <label style={muted}>מרחק במטרים · רשות<input style={input} dir="ltr" type="number" inputMode="decimal" min="0.01" step="any" max="100000" placeholder="אפשר להשאיר ריק" value={draft.distance} onChange={(e) => change({ distance: e.target.value })} /></label> : <>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <label style={muted}>אורך הבריכה במטרים<input style={input} dir="ltr" type="number" inputMode="decimal" min="0.01" max="200" step="any" value={draft.poolLength} onChange={(e) => change({ poolLength: e.target.value })} /></label>
@@ -103,6 +102,10 @@ export default function SwimmingSession({ detail, userId, onSave, onBack, onOpen
         </div>
         <div style={muted}>אורך = מעבר בכיוון אחד. הלוך־חזור = שני אורכים.</div>
       </>}
+      <button type="button" style={{ ...quiet, alignSelf: "start" }}
+        onClick={() => change({ distanceMode: draft.distanceMode === "manual" ? "lengths" : "manual" })}>
+        {draft.distanceMode === "manual" ? "חישוב לפי אורכי בריכה" : "הזנת מרחק במטרים"}
+      </button>
       <details><summary>סגנון והערה</summary>
       <label style={muted}>סגנון · רשות<select style={input} value={draft.stroke} onChange={(e) => change({ stroke: e.target.value })}><option value="">ללא סגנון</option>{Object.entries(SWIM_STROKES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label style={muted}>הערה · רשות<textarea style={{ ...input, minHeight: 78, resize: "vertical" }} maxLength={1000} value={draft.notes} onChange={(e) => change({ notes: e.target.value })} /></label>

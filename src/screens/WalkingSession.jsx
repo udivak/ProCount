@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { todayLocal } from "../lib/date.js";
-import { validateWalk, WALK_ENVIRONMENTS, walkLabel } from "../lib/walking.js";
+import { todayLocal, workoutDateLabel } from "../lib/date.js";
+import { validateWalk, WALK_ENVIRONMENTS, walkPace, walkTitle } from "../lib/walking.js";
 
 const card = { border: "1px solid #27302c", borderRadius: 18, background: "#111512", padding: 16 };
 const input = { width: "100%", minWidth: 0, minHeight: 44, border: "1px solid #354039", borderRadius: 11, background: "#171b18", color: "#f4f7f6", font: "700 16px Heebo, sans-serif", padding: "8px 11px" };
@@ -9,24 +9,32 @@ const quiet = { ...button, background: "#17231e", color: "#8ff0ce", borderColor:
 const muted = { color: "#a0ada7", fontSize: 14 };
 const errorStyle = { color: "#fb8b91", fontSize: 14 };
 
-export function WalkingDetails({ detail, onBack }) {
+export function WalkingDetails({ detail, onBack, backLabel }) {
+  const { session, walk } = detail;
+  const pace = walkPace(walk);
   return <section aria-label="פרטי הליכה">
-    <button style={quiet} onClick={onBack}>חזרה להיסטוריה</button>
+    <button data-workout-back style={quiet} onClick={onBack}>{backLabel}</button>
     <div style={{ ...card, marginTop: 14 }}>
-      <h2 style={{ margin: "0 0 6px" }}>הליכה</h2>
-      <div style={muted}><bdi>{detail.session.performed_on}</bdi></div>
-      <div style={{ marginTop: 6 }}>{walkLabel(detail.walk)}</div>
+      <h2 style={{ margin: "0 0 6px" }}>{walkTitle(walk)}</h2>
+      <div style={muted}>{workoutDateLabel(session.performed_on)}</div>
+      {walk && <dl style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12, marginBottom: 0 }}>
+        <div><dt style={muted}>מרחק</dt><dd style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>{Number(walk.distance_m) / 1000} ק״מ</dd></div>
+        <div><dt style={muted}>משך</dt><dd style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>{Number((walk.duration_seconds / 60).toFixed(2))} דקות</dd></div>
+        {pace && <div style={{ gridColumn: "1 / -1", borderTop: "1px solid #27302c", paddingTop: 10 }}>
+          <dt style={muted}>קצב ממוצע</dt><dd style={{ margin: 0, fontWeight: 800 }}><bdi dir="ltr">{pace}</bdi> דקות לק״מ</dd>
+        </div>}
+      </dl>}
     </div>
   </section>;
 }
 
-export default function WalkingSession({ userId, onSave, onSaved, onBack }) {
+export default function WalkingSession({ userId, initialDate = todayLocal(), onSave, onSaved, onBack }) {
   const key = `walk-pending:${userId}`;
   const [initial] = useState(() => {
     try { return JSON.parse(localStorage.getItem(key) || "null"); }
     catch { return null; }
   });
-  const [draft, setDraft] = useState(initial?.draft || { date: todayLocal(), environment: "", distance: "", minutes: "" });
+  const [draft, setDraft] = useState(initial?.draft || { date: initialDate, environment: "", distance: "", minutes: "" });
   const [pending, setPending] = useState(initial?.attempt || null);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState({});
@@ -88,7 +96,7 @@ export default function WalkingSession({ userId, onSave, onSaved, onBack }) {
   const errorProps = (field) => errors[field] ? { "aria-invalid": true, "aria-describedby": `walk-${field}-error` } : {};
 
   return <section aria-label="רישום הליכה">
-    <button style={quiet} disabled={busy} onClick={onBack}>חזרה</button>
+    <button data-workout-back style={quiet} disabled={busy} onClick={onBack}>חזרה</button>
     <h2 style={{ margin: "14px 0 8px" }}>הליכה</h2>
     <form onSubmit={submit} noValidate style={{ display: "grid", gap: 12 }}>
       <fieldset disabled={busy || !!pending} style={{ ...card, display: "grid", gap: 12, margin: 0, minWidth: 0 }}>
@@ -124,6 +132,7 @@ export default function WalkingSession({ userId, onSave, onSaved, onBack }) {
           {fieldError("minutes")}
         </div>
       </fieldset>
+      {pending && <div style={muted}>יש שמירה קודמת שממתינה לאימות. אפשר לנסות שוב עם הפרטים המוצגים.</div>}
       {error && <div role="alert" style={errorStyle}>{error}</div>}
       <button type="submit" style={button} disabled={busy}>
         {busy ? "שומר…" : pending ? "נסה שוב לשמור" : sameDay ? "שמור הליכה נוספת" : "שמור הליכה"}

@@ -23,10 +23,36 @@ export function validateWalk(draft, today = todayLocal()) {
   } };
 }
 
-export function walkLabel(walk) {
-  if (!walk) return "";
+export function walkTitle(walk) {
+  const environment = WALK_ENVIRONMENTS[walk?.environment];
+  return environment ? `הליכה ${environment}` : "הליכה";
+}
+
+export function walkMetrics(walk) {
   const minutes = Number((walk.duration_seconds / 60).toFixed(2));
-  return `${WALK_ENVIRONMENTS[walk.environment]} · ${walk.distance_m / 1000} ק״מ · ${minutes} דקות`;
+  return `${walk.distance_m / 1000} ק״מ · ${minutes} דקות`;
+}
+
+export function walkPace(walk) {
+  const distance = Number(walk?.distance_m);
+  const duration = Number(walk?.duration_seconds);
+  if (!Number.isFinite(distance) || !Number.isFinite(duration) || distance <= 0 || duration <= 0) return null;
+  const perKm = Math.round(duration * 1000 / distance);
+  return `${Math.floor(perKm / 60)}:${String(perKm % 60).padStart(2, "0")}`;
+}
+
+export function walkSummary(sessions) {
+  return sessions.reduce((totals, { walk }) => {
+    const distance = Number(walk?.distance_m) || 0;
+    const duration = Number(walk?.duration_seconds) || 0;
+    totals.distance_m += distance;
+    totals.duration_seconds += duration;
+    if (distance > 0 && duration > 0) {
+      totals.pace.distance_m += distance;
+      totals.pace.duration_seconds += duration;
+    }
+    return totals;
+  }, { distance_m: 0, duration_seconds: 0, pace: { distance_m: 0, duration_seconds: 0 } });
 }
 
 export function confirmsWalkSave(result, attempt) {
