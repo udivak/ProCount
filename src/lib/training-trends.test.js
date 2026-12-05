@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rowExercise, sessions, today, uuid, workout, workSet, workSets } from "../../scripts/fixtures/trends.mjs";
+import { legExercise, rowExercise, sessions, today, uuid, workout, workSet, workSets } from "../../scripts/fixtures/trends.mjs";
 import { trainingTrend } from "./training-trends.js";
 
 test("W1 includes completed activity without sets and groups four calendar weeks", () => {
@@ -131,4 +131,26 @@ test("a changed parent date or invalid repetitions cannot serve as comparison ev
   fixture.sets[0].workout_session_exercises.workout_sessions.performed_on = fixture.sessions[0].performed_on;
   fixture.sets[0].reps = 8.5;
   assert.equal(trainingTrend(fixture.sessions, fixture.sets, today).insightState, "no_pair");
+});
+
+test("W1 counts recorded work once and uses the historic muscle and exercise names", () => {
+  const renamed = { ...rowExercise, name: "חתירה מעודכנת", muscle_group: " גב  " };
+  const extra = workSet(99, workout(61, "2026-12-04"), renamed, 20, 4, {
+    workout_session_exercises: { status: "pending" },
+  });
+  const result = trainingTrend([...sessions, workout(61, "2026-12-04")], [...workSets, workSets[0], extra], today);
+  assert.deepEqual(result.muscleWeeks["2026-11-29"], [
+    { group: "גב", count: 7, previousCount: 2, exercises: [{ exerciseId: rowExercise.id, name: renamed.name, count: 7 }] },
+    { group: "רגליים", count: 2, previousCount: 0, exercises: [{ exerciseId: legExercise.id, name: legExercise.name, count: 2 }] },
+  ]);
+});
+
+test("current partial weeks compare through the same weekday and earlier selections compare seven days", () => {
+  const boundary = workout(60, "2026-11-01");
+  const sets = [...workSets, workSet(199, boundary, { ...rowExercise, muscle_group: " " }, 20, 4)];
+  const { muscleWeeks } = trainingTrend([...sessions, boundary], sets, "2026-12-02");
+  assert.equal(muscleWeeks["2026-11-29"].find(group => group.group === "גב").previousCount, 0);
+  assert.equal(muscleWeeks["2026-11-29"].find(group => group.group === "גב").count, 3);
+  assert.equal(muscleWeeks["2026-11-22"].find(group => group.group === "גב").count, 2);
+  assert.deepEqual(muscleWeeks["2026-11-08"], [{ group: "ללא שיוך", count: 0, previousCount: 1, exercises: [] }]);
 });

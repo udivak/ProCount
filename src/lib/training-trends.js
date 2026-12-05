@@ -26,7 +26,8 @@ export function trainingTrend(sessions, sets, today) {
   const { insights, hasPair } = comparableGains(recorded, weeks[0].start);
   const hasWork = recorded.some(({ session }) => session.performed_on >= weeks[0].start);
   const insightState = insights.length ? "improved" : hasPair ? "no_gain" : hasWork ? "no_pair" : "no_work";
-  return { weeks, insights, insightState };
+  const muscleWeeks = Object.fromEntries(weeks.map(({ start, end }) => [start, compareMuscles(recorded, start, end)]));
+  return { weeks, insights, insightState, muscleWeeks };
 }
 
 
@@ -142,4 +143,38 @@ function rankGains(a, b) {
   return Number(b.type === "reps") - Number(a.type === "reps") || b.delta - a.delta || b.latest.reps - a.latest.reps ||
     (b.mode === "assisted" ? -b.latest.load : b.latest.load) - (a.mode === "assisted" ? -a.latest.load : a.latest.load) ||
     a.previous.setId.localeCompare(b.previous.setId) || a.latest.setId.localeCompare(b.latest.setId);
+}
+
+
+function countByMuscle(recorded, start, end) {
+  const groups = new Map();
+  for (const { exercise, session } of recorded) {
+    if (session.performed_on < start || session.performed_on > end) continue;
+    const group = exercise.muscle_group?.trim().replace(/\s+/g, " ") || "ללא שיוך";
+    if (!groups.has(group)) groups.set(group, { count: 0, exercises: new Map() });
+    const bucket = groups.get(group);
+    bucket.count++;
+    const exerciseId = exercise.exercise_id;
+    const name = exercise.exercise_name;
+    const previous = bucket.exercises.get(exerciseId);
+    const order = previous ? newest(session, previous.session) : -1;
+    const latestName = order < 0 || (order === 0 && name.localeCompare(previous.name, "he") < 0);
+    bucket.exercises.set(exerciseId, {
+      exerciseId, name: latestName ? name : previous.name, session: latestName ? session : previous.session,
+      count: 1 + (previous?.count || 0),
+    });
+  }
+  return groups;
+}
+
+function compareMuscles(recorded, start, end) {
+  const selected = countByMuscle(recorded, start, end);
+  const previous = countByMuscle(recorded, shiftDate(start, -7), shiftDate(end, -7));
+  const combined = new Set([...selected.keys(), ...previous.keys()]);
+  return [...combined].map(group => {
+    const bucket = selected.get(group);
+    const exercises = bucket ? [...bucket.exercises.values()].map(({ exerciseId, name, count }) => ({ exerciseId, name, count })) : [];
+    exercises.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "he") || a.exerciseId.localeCompare(b.exerciseId));
+    return { group, count: bucket?.count || 0, previousCount: previous.get(group)?.count || 0, exercises };
+  }).sort((a, b) => b.count - a.count || b.previousCount - a.previousCount || a.group.localeCompare(b.group, "he"));
 }

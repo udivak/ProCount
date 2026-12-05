@@ -48,10 +48,17 @@ export default function App({ session }) {
   const [trendDomain, setTrendDomain] = useState("nutrition");
   const [trainingWeek, setTrainingWeek] = useState(null);
   const [openGain, setOpenGain] = useState(null);
+  const [openMuscle, setOpenMuscle] = useState(null);
+  const changeTrainingWeek = week => {
+    if (week === trainingWeek) return;
+    setTrainingWeek(week);
+    setOpenMuscle(null);
+  };
   const workoutTrends = useWorkoutTrends(session.user.id, today, screen === "trends" && trendDomain === "training");
   useEffect(() => {
     if (workoutTrends.data && !workoutTrends.data.weeks.some(week => week.start === trainingWeek)) {
       setTrainingWeek(workoutTrends.data.weeks.at(-1).start);
+      setOpenMuscle(null);
     }
   }, [workoutTrends.data, trainingWeek]);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -661,7 +668,7 @@ export default function App({ session }) {
         {screen === "today" && <Today totals={vm.totals} goal={goal} progress={vm.proteinProgress} remaining={vm.remaining} pace={vm.pace} calorieProgress={vm.calorieProgress} calorieIntake={vm.calorieIntake} calorieGoal={CALORIE_GOAL} calorieBalance={vm.calorieBalance} waterMl={vm.waterMl} waterEntries={vm.waterEntries} waterLogKey={selectedDay} waterGoal={waterGoal} onAddWater={addWater} waterAdding={waterAdding} waterUndo={waterUndo?.date === selectedDay ? waterUndo : null} onUndoWater={undoWater} waterError={waterError} mealGroups={vm.mealGroups} suggestion={vm.suggestion} onSuggest={() => setSuggested({ date: selectedDay,
           rows: vm.suggestion.foods.map(food => ({id:crypto.randomUUID(), food, qty:1, meal:resolveAddedMeal(defaultMealType(), food, learnedSnacks)})) })} onAdd={openAdd} onDelete={requestEntryDelete} onSelect={openEntryDetail} dayLabel={dayLabel(selectedDay, today)} isToday={selectedDay === today} onToday={() => setSelectedDay(today)} onPrev={prevDay} onNext={nextDay} canPrev={canPrev} canNext={canNext} />}
         {screen === "trends" && <Trends domain={trendDomain} onDomain={setTrendDomain} workoutTrends={workoutTrends}
-          trainingWeek={trainingWeek} onTrainingWeek={setTrainingWeek} openGain={openGain} onGain={setOpenGain} model={trendDomain !== "nutrition" || data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal })}
+          trainingWeek={trainingWeek} onTrainingWeek={changeTrainingWeek} openGain={openGain} onGain={setOpenGain} openMuscle={openMuscle} onMuscle={setOpenMuscle} model={trendDomain !== "nutrition" || data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal })}
           today={today} range={chartRange} onRange={setChartRange} dayMode={dayMode} onDayMode={changeDayMode}
           loading={data.loading} error={data.loadError} retry={data.reloadJournal} />}
         {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}

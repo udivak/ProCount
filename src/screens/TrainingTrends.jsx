@@ -101,7 +101,44 @@ function ActivityCard({ weeks, selected, onWeek }) {
   </section>;
 }
 
-export default function TrainingTrends({ status, data, retry, selectedWeek, onWeek, openGain, onGain }) {
+const setCount = count => count === 1 ? "סט אחד" : `${rounded(count)} סטים`;
+
+function MuscleCard({ selected, groups, openMuscle, onMuscle }) {
+  const scale = Math.max(1, ...groups.map(row => row.count));
+  const partial = selected.isCurrent && new Date(selected.end + "T12:00:00").getDay() !== 6;
+  return <section style={card} aria-labelledby="trends-muscle-heading">
+    <h2 id="trends-muscle-heading" style={heading}>סטי עבודה לפי שריר</h2>
+    <p style={{ ...muted, margin: "2px 0 8px" }}>
+      {selected.isCurrent ? "השבוע" : "השבוע שנבחר"} מול השבוע הקודם{partial && " · עד אותו יום בשבוע"}
+    </p>
+    {!groups.length && <p style={{ margin: 0 }}>לא נרשמו סטי עבודה בשבועות האלה</p>}
+    {groups.map(({ group, count, previousCount, exercises }, index) => {
+      const open = openMuscle === group;
+      const id = `trend-muscle-${index}`;
+      return <div key={group} style={{ marginBottom: 8 }}>
+        <button type="button" aria-controls={id} aria-expanded={open}
+          onClick={() => onMuscle(open ? null : group)} style={{ ...disclosure, display: "grid", gap: 4 }}>
+          <span style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 8 }}>
+            <span>{group}</span><b>{setCount(count)}</b><small style={muted}>קודם <bdi>{rounded(previousCount)}</bdi></small>
+            <span aria-hidden="true">{open ? "⌃" : "⌄"}</span>
+          </span>
+          <span aria-hidden="true" style={{ height: 6, borderRadius: 4, overflow: "hidden", background: "#26332d" }}>
+            <span style={{ display: "block", height: "100%", width: `${count / scale * 100}%`, background: "var(--pc-protein)" }} />
+          </span>
+        </button>
+        <div id={id} hidden={!open}>
+          {exercises.length ? <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            {exercises.map(exercise => <li key={exercise.exerciseId} style={{ paddingBlock: 4 }}>
+              {exercise.name} · {setCount(exercise.count)}
+            </li>)}
+          </ul> : <p style={muted}>לא נרשמו סטי עבודה לקבוצה בשבוע הזה</p>}
+        </div>
+      </div>;
+    })}
+  </section>;
+}
+
+export default function TrainingTrends({ status, data, retry, selectedWeek, onWeek, openGain, onGain, openMuscle, onMuscle }) {
   if (status === "error") return <div role="alert" style={card}>
     טעינת מגמות האימונים נכשלה <button style={action} type="button" onClick={retry}>נסה שוב</button>
   </div>;
@@ -113,5 +150,6 @@ export default function TrainingTrends({ status, data, retry, selectedWeek, onWe
     {status === "refreshing" && <span role="status" style={muted}>מעדכן…</span>}
     <GainCard insights={data.insights} state={data.insightState} openGain={openGain} onGain={onGain} />
     <ActivityCard weeks={weeks} selected={selected} onWeek={onWeek} />
+    <MuscleCard selected={selected} groups={data.muscleWeeks[selected.start]} openMuscle={openMuscle} onMuscle={onMuscle} />
   </div>;
 }
