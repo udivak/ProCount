@@ -255,10 +255,14 @@ export default function App({ session }) {
     if (!workoutTrends.data) return;
     pendingTrendRestore.current = null;
     scroller.scrollTop = location.top;
-    const trigger = document.getElementById(location.trigger);
-    const target = trigger || document.getElementById(location.fallback);
-    if (!trigger) target?.scrollIntoView({ block: "nearest" });
-    target?.focus({ preventScroll: true });
+    const target = document.getElementById(location.trigger) || document.getElementById(location.fallback);
+    if (!target) return;
+    const { top, bottom } = target.getBoundingClientRect();
+    const viewportTop = scroller.getBoundingClientRect().top;
+    const viewportBottom = scroller.parentElement.querySelector(".bottom-nav").getBoundingClientRect().top;
+    if (top < viewportTop) scroller.scrollTop += Math.floor(top - viewportTop);
+    else if (bottom > viewportBottom) scroller.scrollTop += Math.ceil(bottom - viewportBottom);
+    target.focus({ preventScroll: true });
   }, [screen, trendDomain, today, workoutTrends.data]);
 
   // ponytail: nav clamped to the loaded window; fetch older entries on demand if you ever need >35 days back.
@@ -717,7 +721,7 @@ export default function App({ session }) {
         {screen === "trends" && <Trends domain={trendDomain} onDomain={changeTrendDomain}
           training={{ ...workoutTrends, selectedWeek: trainingWeek, onWeek: changeTrainingWeek,
             openGain, onGain: setOpenGain, openMuscle, onMuscle: setOpenMuscle, onProgress: openTrendProgress }}
-          model={trendDomain !== "nutrition" || data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal })}
+          model={trendDomain !== "nutrition" || data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal: data.proteinGoal })}
           today={today} range={chartRange} onRange={setChartRange} dayMode={dayMode} onDayMode={changeDayMode}
           loading={data.loading} error={data.loadError} retry={data.reloadJournal} />}
         {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}

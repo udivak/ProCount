@@ -309,9 +309,16 @@ try {
   const walkLink = page.getByRole("button", { name: "להתקדמות בהליכה" });
   await walkLink.click();
   await page.getByRole("button", { name: "הליכה", exact: true, pressed: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 460 });
   await returnToTrends.click();
   await walkLink.waitFor();
   await page.waitForFunction(() => document.activeElement?.textContent === "להתקדמות בהליכה");
+  assert.ok(await walkLink.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.top >= document.querySelector(".app-scroll").getBoundingClientRect().top &&
+      rect.bottom <= document.querySelector(".bottom-nav").getBoundingClientRect().top;
+  }), "restored focus is visible after the viewport gets shorter");
+  await page.setViewportSize({ width: 390, height: 844 });
 
   failProgress = true;
   await liftLink.click();
@@ -437,10 +444,14 @@ try {
   await pendingAccount;
   delayWorkout = null;
   activeUser = otherUserId;
+  profile = null;
   await page.evaluate(id => window.fixtureUser(id), otherUserId);
+  await page.getByRole("region", { name: "חלבון: 0 מתוך 160 גרם" }).waitFor();
   await trendsButton.click();
   assert.equal(await nutritionTab.getAttribute("aria-selected"), "true");
   assert.equal(await page.getByRole("button", { name: "א׳–ה׳" }).getAttribute("aria-pressed"), "true");
+  await page.getByText("לא הוגדר יעד חלבון", { exact: true }).waitFor();
+  assert.equal(await page.locator("[data-trend-goal]").count(), 0);
   await trainingTab.click();
   await page.getByText("לא תועדו אימונים השבוע", { exact: true }).waitFor();
   releaseAccount();

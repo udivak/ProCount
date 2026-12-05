@@ -22,7 +22,8 @@ export const RANGE_DAYS = 35; // trends and day navigation
 export function useData(session) {
   const [entries, setEntries] = useState([]); // last RANGE_DAYS, newest first
   const [foods, setFoods] = useState([]);
-  const [goal, setGoalState] = useState(160);
+  const [proteinGoal, setGoalState] = useState(null);
+  const goal = proteinGoal ?? 160;
   const [waterGoal, setWaterGoalState] = useState(3000);
   const [name, setNameState] = useState("");
   const [loading, setLoading] = useState(true);
@@ -75,7 +76,8 @@ export function useData(session) {
       const newestFirst = (a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id);
       setEntries(data.nextEntries.sort(newestFirst));
       setFoods(data.nextFoods.sort(newestFirst));
-      setGoalState(Number(data.profile?.protein_goal_g) > 0 ? Number(data.profile.protein_goal_g) : 160);
+      const nextGoal = Number(data.profile?.protein_goal_g);
+      setGoalState(Number.isFinite(nextGoal) && nextGoal > 0 ? nextGoal : null);
       setWaterGoalState(Number(data.profile?.water_goal_ml) > 0 ? Number(data.profile.water_goal_ml) : 3000);
       setNameState(data.profile?.name || "");
     }
@@ -360,7 +362,7 @@ export function useData(session) {
   }, [session.user.id]);
 
   return {
-    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, loadError, reloadJournal, entries, foods, goal, waterGoal, name, today, email: session.user.email,
+    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, loadError, reloadJournal, entries, foods, goal, proteinGoal, waterGoal, name, today, email: session.user.email,
     ...Object.fromEntries(Object.entries({ addQuick, addWater, addManual, addAi, addChatEntries, inspectChatRows, deleteEntry, updateEntryMeal, editFoodEntry, setGoal }).map(([key, operation]) =>
       [key, (...args) => refreshGuard.current.mutate(() => operation(...args))])),
     ...Object.fromEntries(Object.entries({ saveFood, deleteFood, setWaterGoal, setName }).map(([key, operation]) =>
