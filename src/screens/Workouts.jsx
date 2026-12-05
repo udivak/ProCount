@@ -20,9 +20,10 @@ const defaultTargets = () => [{ load_kg: null, reps_min: 8, reps_max: 8 }];
 const detailViews = { strength: "strength-detail", walking: "walking-detail", swimming: "swimming-detail" };
 const readViews = Object.values(detailViews);
 
-export default function Workouts({ data, onConfirm, scrollRef }) {
+export default function Workouts({ data, onConfirm, scrollRef, entryProgress, onBackToTrends }) {
   const locationKey = `workout-location:${data.userId}`;
   const [initial] = useState(() => {
+    if (entryProgress) return { date: data.today, tab: "progress", progress: entryProgress };
     let saved;
     try { saved = localStorage.getItem(locationKey); } catch { /* storage is optional */ }
     return readWorkoutLocation(saved, todayLocal());
@@ -58,7 +59,7 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
   const isReading = view === "restore-detail" || readViews.includes(view);
   const isEditingDetail = view === "strength-edit" || view === "swimming-edit";
   const saveLocation = () => {
-    if (!snapshot.current || initial.date !== todayLocal()) return;
+    if (entryProgress || !snapshot.current || initial.date !== todayLocal()) return;
     try {
       const { location, ...saved } = snapshot.current;
       localStorage.setItem(locationKey, JSON.stringify({ ...saved, location: location || currentLocation.current }));
@@ -331,6 +332,9 @@ export default function Workouts({ data, onConfirm, scrollRef }) {
   };
 
   return <div ref={screenRef} style={{ display: "flex", flexDirection: "column", minWidth: 0, maxWidth: "100%", gap: 14, paddingTop: 4 }}>
+    {onBackToTrends && view === "progress" && (
+      <button type="button" style={{ ...quiet, alignSelf: "start" }} onClick={onBackToTrends}>חזרה למגמות</button>
+    )}
     <div role="tablist" aria-label="אימונים" onKeyDown={navigateTabs} style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 5, ...card, padding: 5 }}>
       {Object.entries(tabLabels).map(([key, label]) =>
         <button key={key} role="tab" aria-selected={activeTab === key} tabIndex={activeTab === key ? 0 : -1} disabled={busy} onClick={() => moveTab(key)}

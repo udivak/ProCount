@@ -37,9 +37,10 @@ function GainText({ insight, mode, weight, reps }) {
     : <>עוד {weightDelta} ל־{repetitions(latest.reps, reps)}</>;
 }
 
-function GainCard({ insights, state, openGain, onGain }) {
-  return <section style={{ ...card, borderColor: "#325448" }}>
-    <h2 style={heading}>איפה התקדמתי?</h2>
+function GainCard({ insights, state, openGain, onGain, onProgress }) {
+  const headingId = "trends-gain-heading";
+  return <section style={{ ...card, borderColor: "#325448" }} aria-labelledby={headingId}>
+    <h2 id={headingId} tabIndex={-1} style={heading}>איפה התקדמתי?</h2>
     <p style={{ ...muted, margin: "2px 0 8px" }}>ב־4 השבועות האחרונים</p>
     {state !== "improved" && <p style={{ margin: 0 }}>{insightEmptyText[state]}</p>}
     {insights.map(insight => {
@@ -47,6 +48,7 @@ function GainCard({ insights, state, openGain, onGain }) {
       const open = openGain === exerciseId;
       const id = `trend-gain-${exerciseId}`;
       const [mode, weight, reps] = JSON.parse(measurement);
+      const linkId = `trend-progress-${exerciseId}`;
       return <div key={exerciseId}>
         <button type="button" style={disclosure} aria-expanded={open} aria-controls={id}
           onClick={() => onGain(open ? null : exerciseId)}>
@@ -60,17 +62,21 @@ function GainCard({ insights, state, openGain, onGain }) {
             {" · "}{repetitions(proof.reps, reps)}<Load kg={proof.loadKg} mode={mode} weight={weight} />
             {" · "}{proof.template || "אימון כוח"}
           </p>)}
+          <button type="button" id={linkId} style={action} onClick={() =>
+            onProgress({ kind: "strength", range: "quarter", exerciseId, templateId: "", measurement }, linkId, headingId)
+          }>לכל ביצועי התרגיל</button>
         </div>
       </div>;
     })}
   </section>;
 }
 
-function ActivityCard({ weeks, selected, onWeek }) {
+function ActivityCard({ weeks, selected, onWeek, onProgress }) {
   const scale = Math.max(1, ...weeks.map(week => week.total));
   const untilToday = selected.isCurrent && new Date(selected.end + "T12:00:00").getDay() !== 6;
-  return <section style={card}>
-    <h2 style={heading}>כמה התאמנתי?</h2>
+  const headingId = "trends-activity-heading";
+  return <section style={card} aria-labelledby={headingId}>
+    <h2 id={headingId} tabIndex={-1} style={heading}>כמה התאמנתי?</h2>
     <div aria-live="polite">
       <p style={{ margin: "6px 0 2px", fontWeight: 800 }}>
         {selected.total === 0 ? "לא תועדו אימונים" : countLabel(selected.total)}{" "}
@@ -97,6 +103,13 @@ function ActivityCard({ weeks, selected, onWeek }) {
         </span>
         <bdi aria-hidden="true" style={muted}>{range(week)}</bdi>
       </button>)}
+    </div>
+    <div style={{ display: "flex", flexWrap: "wrap", columnGap: 12 }}>
+      {activities.slice(1).filter(([kind]) => selected.counts[kind] > 0).map(([kind, name]) => {
+        const id = `trend-progress-${kind}`;
+        return <button key={kind} id={id} type="button" style={action}
+          onClick={() => onProgress({ kind, range: "quarter" }, id, headingId)}>להתקדמות ב{name}</button>;
+      })}
     </div>
   </section>;
 }
@@ -138,7 +151,7 @@ function MuscleCard({ selected, groups, openMuscle, onMuscle }) {
   </section>;
 }
 
-export default function TrainingTrends({ status, data, retry, selectedWeek, onWeek, openGain, onGain, openMuscle, onMuscle }) {
+export default function TrainingTrends({ status, data, retry, selectedWeek, onWeek, openGain, onGain, openMuscle, onMuscle, onProgress }) {
   if (status === "error") return <div role="alert" style={card}>
     טעינת מגמות האימונים נכשלה <button style={action} type="button" onClick={retry}>נסה שוב</button>
   </div>;
@@ -148,8 +161,8 @@ export default function TrainingTrends({ status, data, retry, selectedWeek, onWe
   return <div style={stack}>
     <p style={{ ...muted, margin: 0 }}>4 שבועות · <bdi>{shortDate(weeks[0].start)}–{shortDate(weeks.at(-1).end)}</bdi></p>
     {status === "refreshing" && <span role="status" style={muted}>מעדכן…</span>}
-    <GainCard insights={data.insights} state={data.insightState} openGain={openGain} onGain={onGain} />
-    <ActivityCard weeks={weeks} selected={selected} onWeek={onWeek} />
+    <GainCard insights={data.insights} state={data.insightState} openGain={openGain} onGain={onGain} onProgress={onProgress} />
+    <ActivityCard weeks={weeks} selected={selected} onWeek={onWeek} onProgress={onProgress} />
     <MuscleCard selected={selected} groups={data.muscleWeeks[selected.start]} openMuscle={openMuscle} onMuscle={onMuscle} />
   </div>;
 }

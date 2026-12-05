@@ -1,5 +1,5 @@
 import { mealWeight, parseMealItems } from "./lib/mealEstimate.js";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useData, useWorkouts, useWorkoutTrends, RANGE_DAYS } from "./store.js";
 import { headerDate, lastNDates, shiftDate, dayLabel, greeting } from "./lib/date.js";
 import { CALORIE_GOAL, calorieBalance, dailyTotals, dailyWaterTotal, remainingProtein, pct, dailyPace, entriesByMeal, proteinSuggestion } from "./lib/nutrition.js";
@@ -49,6 +49,8 @@ export default function App({ session }) {
   const [trainingWeek, setTrainingWeek] = useState(null);
   const [openGain, setOpenGain] = useState(null);
   const [openMuscle, setOpenMuscle] = useState(null);
+  const [trendReturn, setTrendReturn] = useState(null);
+  const pendingTrendRestore = useRef(null);
   const changeTrainingWeek = week => {
     if (week === trainingWeek) return;
     setTrainingWeek(week);
@@ -234,7 +236,30 @@ export default function App({ session }) {
     }
   }, [addOpen]);
 
-  useEffect(() => { if (screen !== "workouts" && appScrollRef.current) appScrollRef.current.scrollTop = 0; }, [screen]);
+  useLayoutEffect(() => {
+    if (screen !== "workouts" && !pendingTrendRestore.current) appScrollRef.current.scrollTop = 0;
+  }, [screen, trendDomain]);
+
+  useLayoutEffect(() => {
+    const location = pendingTrendRestore.current;
+    if (!location || screen !== "trends" || trendDomain !== "training") return;
+    const scroller = appScrollRef.current;
+    if (location.date !== today) {
+      pendingTrendRestore.current = null;
+      scroller.scrollTop = 0;
+      setTrainingWeek(null);
+      setOpenGain(null);
+      setOpenMuscle(null);
+      return;
+    }
+    if (!workoutTrends.data) return;
+    pendingTrendRestore.current = null;
+    scroller.scrollTop = location.top;
+    const trigger = document.getElementById(location.trigger);
+    const target = trigger || document.getElementById(location.fallback);
+    if (!trigger) target?.scrollIntoView({ block: "nearest" });
+    target?.focus({ preventScroll: true });
+  }, [screen, trendDomain, today, workoutTrends.data]);
 
   // ponytail: nav clamped to the loaded window; fetch older entries on demand if you ever need >35 days back.
   const oldest = lastNDates(RANGE_DAYS)[0];
@@ -634,7 +659,29 @@ export default function App({ session }) {
     if (!detailOperationLock.current) setSelectedEntry(null);
   };
 
-  const goTo = (s) => { setScreen(s); setSettingsOpen(false); };
+  const goTo = (next) => {
+    setTrendReturn(null);
+    pendingTrendRestore.current = null;
+    setScreen(next);
+    setSettingsOpen(false);
+  };
+
+  const changeTrendDomain = domain => {
+    if (domain !== trendDomain) pendingTrendRestore.current = null;
+    setTrendDomain(domain);
+  };
+
+  const openTrendProgress = (progress, trigger, fallback) => {
+    setTrendReturn({ progress, trigger, fallback, date: today, top: appScrollRef.current.scrollTop });
+    setScreen("workouts");
+  };
+
+  const backToTrends = () => {
+    pendingTrendRestore.current = trendReturn;
+    setTrendReturn(null);
+    setTrendDomain("training");
+    setScreen("trends");
+  };
 
   return (
     <div className="app" onKeyDown={event => {
@@ -667,13 +714,16 @@ export default function App({ session }) {
         )}
         {screen === "today" && <Today totals={vm.totals} goal={goal} progress={vm.proteinProgress} remaining={vm.remaining} pace={vm.pace} calorieProgress={vm.calorieProgress} calorieIntake={vm.calorieIntake} calorieGoal={CALORIE_GOAL} calorieBalance={vm.calorieBalance} waterMl={vm.waterMl} waterEntries={vm.waterEntries} waterLogKey={selectedDay} waterGoal={waterGoal} onAddWater={addWater} waterAdding={waterAdding} waterUndo={waterUndo?.date === selectedDay ? waterUndo : null} onUndoWater={undoWater} waterError={waterError} mealGroups={vm.mealGroups} suggestion={vm.suggestion} onSuggest={() => setSuggested({ date: selectedDay,
           rows: vm.suggestion.foods.map(food => ({id:crypto.randomUUID(), food, qty:1, meal:resolveAddedMeal(defaultMealType(), food, learnedSnacks)})) })} onAdd={openAdd} onDelete={requestEntryDelete} onSelect={openEntryDetail} dayLabel={dayLabel(selectedDay, today)} isToday={selectedDay === today} onToday={() => setSelectedDay(today)} onPrev={prevDay} onNext={nextDay} canPrev={canPrev} canNext={canNext} />}
-        {screen === "trends" && <Trends domain={trendDomain} onDomain={setTrendDomain} workoutTrends={workoutTrends}
-          trainingWeek={trainingWeek} onTrainingWeek={changeTrainingWeek} openGain={openGain} onGain={setOpenGain} openMuscle={openMuscle} onMuscle={setOpenMuscle} model={trendDomain !== "nutrition" || data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal })}
+        {screen === "trends" && <Trends domain={trendDomain} onDomain={changeTrendDomain}
+          training={{ ...workoutTrends, selectedWeek: trainingWeek, onWeek: changeTrainingWeek,
+            openGain, onGain: setOpenGain, openMuscle, onMuscle: setOpenMuscle, onProgress: openTrendProgress }}
+          model={trendDomain !== "nutrition" || data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal })}
           today={today} range={chartRange} onRange={setChartRange} dayMode={dayMode} onDayMode={changeDayMode}
           loading={data.loading} error={data.loadError} retry={data.reloadJournal} />}
         {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}
         {screen === "mealPlan" && <MealPlan />}
-        {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} scrollRef={appScrollRef} />}
+        {screen === "workouts" && <Workouts key={trendReturn ? "trend-progress" : "workouts"} data={workouts} onConfirm={setConfirm} scrollRef={appScrollRef}
+          entryProgress={trendReturn?.progress} onBackToTrends={trendReturn ? backToTrends : undefined} />}
       </div>
 
       {!addOpen && !settingsOpen && !editFood && !selectedEntry && !confirm && screen === "trends" && trendDomain === "nutrition" && (

@@ -17,7 +17,7 @@ function Choices({ label, options, chosen, onChoose }) {
 
 function proteinText(value, goal) {
   // When rounding would misrepresent goal attainment, retain the recorded precision in the details.
-  return goal !== null && (value >= goal) !== (Math.round(value) >= goal) ? value.toLocaleString("he-IL", { maximumSignificantDigits: 15 }) : rounded(value);
+  return goal !== null && (value >= goal) !== (Math.round(value) >= goal) ? value.toLocaleString("he-IL", { maximumSignificantDigits: 21 }) : rounded(value);
 }
 
 function NutritionChart({ model, monthly, today }) {
