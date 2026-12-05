@@ -45,7 +45,7 @@ export function bestWorkSet({ mode, sets }) {
     }, null);
 }
 
-function measurementKey(point, set) {
+export function measurementKey(point, set) {
   return JSON.stringify([point.mode, set.weight_basis, set.reps_basis]);
 }
 

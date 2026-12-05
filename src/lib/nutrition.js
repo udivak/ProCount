@@ -117,7 +117,7 @@ export function weeklyAverageSeries(entries, weeks) {
 }
 
 // Accumulate the stored decimal values before converting once to a display number.
-function sumDecimals(values) {
+export function sumDecimals(values) {
   let units = 0n, scale = 0;
   for (const value of values) {
     const number = Number(value);

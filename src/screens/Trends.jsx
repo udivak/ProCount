@@ -3,7 +3,7 @@ import TrainingTrends from "./TrainingTrends.jsx";
 
 const domains = [["nutrition", "תזונה"], ["training", "אימונים"]];
 
-export default function Trends({ domain, onDomain, workoutTrends, trainingWeek, onTrainingWeek, ...nutrition }) {
+export default function Trends({ domain, onDomain, workoutTrends, trainingWeek, onTrainingWeek, openGain, onGain, ...nutrition }) {
   const navigate = event => {
     const index = domains.findIndex(([key]) => key === domain);
     const direction = { ArrowLeft: 1, ArrowRight: -1 }[event.key];
@@ -24,7 +24,7 @@ export default function Trends({ domain, onDomain, workoutTrends, trainingWeek, 
       {domain === "nutrition" && <NutritionTrends {...nutrition} />}
     </div>
     <div role="tabpanel" id="trends-training" aria-labelledby="trends-tab-training" hidden={domain !== "training"}>
-      {domain === "training" && <TrainingTrends {...workoutTrends} selectedWeek={trainingWeek} onWeek={onTrainingWeek} />}
+      {domain === "training" && <TrainingTrends {...workoutTrends} selectedWeek={trainingWeek} onWeek={onTrainingWeek} openGain={openGain} onGain={onGain} />}
     </div>
   </div>;
 }

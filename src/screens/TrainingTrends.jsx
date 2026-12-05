@@ -9,6 +9,63 @@ const activities = [
 const range = (week) => weekRangeLabel([week.start, week.end]);
 const countLabel = count => count === 1 ? "אימון אחד" : `${rounded(count)} אימונים`;
 
+const insightEmptyText = {
+  no_work: "עדיין אין סטי עבודה בתקופה הזאת",
+  no_pair: "נדרש עוד ביצוע דומה כדי להשוות",
+  no_gain: "בהשוואה לביצוע הקודם לא נמצא שיפור בחזרות או בעומס",
+};
+const disclosure = {
+  ...action, color: "var(--pc-text)", textAlign: "start", width: "100%",
+  padding: "8px 0", borderTop: "1px solid var(--pc-border)", overflowWrap: "anywhere",
+  display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
+};
+const precision = new Intl.NumberFormat("he-IL", { maximumSignificantDigits: 21 }).format;
+const repetitions = (count, basis) => `${count === 1 ? "חזרה אחת" : `${rounded(count)} חזרות`}${basis === "per_side" ? " לכל צד" : ""}`;
+
+function Load({ kg, mode, weight }) {
+  const units = <><bdi>{precision(kg)}</bdi> ק״ג{weight === "per_hand" ? " לכל יד" : ""}</>;
+  if (mode === "bodyweight") return kg ? <> במשקל גוף עם תוספת של {units}</> : " במשקל גוף";
+  if (mode === "assisted") return <> עם {units} סיוע</>;
+  return <> ב־{units}</>;
+}
+
+function GainText({ insight, mode, weight, reps }) {
+  const { type, delta, latest } = insight;
+  if (type === "reps") return <>עוד {repetitions(delta, reps)}<Load kg={latest.loadKg} mode={mode} weight={weight} /></>;
+  const weightDelta = <><bdi>{precision(delta)}</bdi> ק״ג{weight === "per_hand" ? " לכל יד" : ""}</>;
+  return mode === "assisted" ? <>{repetitions(latest.reps, reps)} עם {weightDelta} פחות סיוע</>
+    : <>עוד {weightDelta} ל־{repetitions(latest.reps, reps)}</>;
+}
+
+function GainCard({ insights, state, openGain, onGain }) {
+  return <section style={{ ...card, borderColor: "#325448" }}>
+    <h2 style={heading}>איפה התקדמתי?</h2>
+    <p style={{ ...muted, margin: "2px 0 8px" }}>ב־4 השבועות האחרונים</p>
+    {state !== "improved" && <p style={{ margin: 0 }}>{insightEmptyText[state]}</p>}
+    {insights.map(insight => {
+      const { exerciseId, name, measurement, previous, latest } = insight;
+      const open = openGain === exerciseId;
+      const id = `trend-gain-${exerciseId}`;
+      const [mode, weight, reps] = JSON.parse(measurement);
+      return <div key={exerciseId}>
+        <button type="button" style={disclosure} aria-expanded={open} aria-controls={id}
+          onClick={() => onGain(open ? null : exerciseId)}>
+          <span>{name}<br /><span style={{ color: "var(--pc-protein)", fontWeight: 700 }}>
+            <GainText insight={insight} mode={mode} weight={weight} reps={reps} />
+          </span></span><span aria-hidden="true">{open ? "⌃" : "⌄"}</span>
+        </button>
+        <div id={id} hidden={!open}>
+          {[previous, latest].map(proof => <p key={proof.setId} style={{ margin: "4px 0", fontSize: ".875rem" }}>
+            <time dateTime={proof.date} style={muted}><bdi>{shortDate(proof.date)}</bdi></time>
+            {" · "}{repetitions(proof.reps, reps)}<Load kg={proof.loadKg} mode={mode} weight={weight} />
+            {" · "}{proof.template || "אימון כוח"}
+          </p>)}
+        </div>
+      </div>;
+    })}
+  </section>;
+}
+
 function ActivityCard({ weeks, selected, onWeek }) {
   const scale = Math.max(1, ...weeks.map(week => week.total));
   const untilToday = selected.isCurrent && new Date(selected.end + "T12:00:00").getDay() !== 6;
@@ -44,7 +101,7 @@ function ActivityCard({ weeks, selected, onWeek }) {
   </section>;
 }
 
-export default function TrainingTrends({ status, data, retry, selectedWeek, onWeek }) {
+export default function TrainingTrends({ status, data, retry, selectedWeek, onWeek, openGain, onGain }) {
   if (status === "error") return <div role="alert" style={card}>
     טעינת מגמות האימונים נכשלה <button style={action} type="button" onClick={retry}>נסה שוב</button>
   </div>;
@@ -54,6 +111,7 @@ export default function TrainingTrends({ status, data, retry, selectedWeek, onWe
   return <div style={stack}>
     <p style={{ ...muted, margin: 0 }}>4 שבועות · <bdi>{shortDate(weeks[0].start)}–{shortDate(weeks.at(-1).end)}</bdi></p>
     {status === "refreshing" && <span role="status" style={muted}>מעדכן…</span>}
+    <GainCard insights={data.insights} state={data.insightState} openGain={openGain} onGain={onGain} />
     <ActivityCard weeks={weeks} selected={selected} onWeek={onWeek} />
   </div>;
 }

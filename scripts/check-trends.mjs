@@ -201,6 +201,10 @@ try {
   await delayed;
   assert.equal(await page.getByText("1,001 אימונים השבוע", { exact: true }).count(), 0);
   assert.ok(workoutReads().length - firstResume <= 6, "resume notifications shared one read per root");
+  const rowGain = page.getByRole("button", { name: /חתירה באחיזה צרה במכונה.*עוד 2 חזרות ב־92.5 ק״ג/ });
+  await rowGain.click();
+  await page.getByText(/8 חזרות ב־92.5 ק״ג.*כוח 1/).waitFor();
+  await page.getByText(/10 חזרות ב־92.5 ק״ג.*כוח 4/).waitFor();
   assert.deepEqual(errors, []);
   console.log("PASS nutrition coverage, training filters, pagination, retry and stale-read guard");
 } finally {
