@@ -60,7 +60,16 @@ export default function App({ session }) {
   const [selectedEntry, setSelectedEntry] = useState(null); // null | a todayEntries vm item (detail modal)
   const [detailBusy, setDetailBusy] = useState(false);
   const [confirm, setConfirm] = useState(null); // null | { title, body, confirmLabel, onConfirm } — delete guard
-  const [chartRange, setChartRange] = useState("week"); // "week" | "month" — Trends bar chart range
+  const [chartRange, setChartRange] = useState("week");
+  const foodDaysKey = `trends-food-days:v1:${session.user.id}`;
+  const [dayMode, setDayMode] = useState(() => {
+    try { if (localStorage.getItem(foodDaysKey) === "all") return "all"; } catch { /* optional preference */ }
+    return "weekdays";
+  });
+  const changeDayMode = mode => {
+    setDayMode(mode);
+    try { localStorage.setItem(foodDaysKey, mode); } catch { /* optional preference */ }
+  };
   const [selectedDay, setSelectedDay] = useState(today); // which day the Today screen shows
   const [addDate, setAddDate] = useState(today); // which day the add sheet logs onto
   const [mealType, setMealType] = useState("snack");
@@ -635,14 +644,16 @@ export default function App({ session }) {
       </header>
 
       <div ref={appScrollRef} className="pc-scroll app-scroll" style={{ flex: 1, overflowY: "auto" }}>
-        {data.loadError && ["today", "trends", "foods"].includes(screen) && (
+        {data.loadError && ["today", "foods"].includes(screen) && (
           <div role="alert" style={{ margin: "8px 20px", color: "#fb8b91" }}>
             טעינת נתוני התזונה נכשלה. <button type="button" onClick={data.reloadJournal}>טעינה מחדש</button>
           </div>
         )}
         {screen === "today" && <Today totals={vm.totals} goal={goal} progress={vm.proteinProgress} remaining={vm.remaining} pace={vm.pace} calorieProgress={vm.calorieProgress} calorieIntake={vm.calorieIntake} calorieGoal={CALORIE_GOAL} calorieBalance={vm.calorieBalance} waterMl={vm.waterMl} waterEntries={vm.waterEntries} waterLogKey={selectedDay} waterGoal={waterGoal} onAddWater={addWater} waterAdding={waterAdding} waterUndo={waterUndo?.date === selectedDay ? waterUndo : null} onUndoWater={undoWater} waterError={waterError} mealGroups={vm.mealGroups} suggestion={vm.suggestion} onSuggest={() => setSuggested({ date: selectedDay,
           rows: vm.suggestion.foods.map(food => ({id:crypto.randomUUID(), food, qty:1, meal:resolveAddedMeal(defaultMealType(), food, learnedSnacks)})) })} onAdd={openAdd} onDelete={requestEntryDelete} onSelect={openEntryDetail} dayLabel={dayLabel(selectedDay, today)} isToday={selectedDay === today} onToday={() => setSelectedDay(today)} onPrev={prevDay} onNext={nextDay} canPrev={canPrev} canNext={canNext} />}
-        {screen === "trends" && <Trends model={data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode: "weekdays", goal })} range={chartRange} onRange={setChartRange} />}
+        {screen === "trends" && <Trends model={data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal })}
+          today={today} range={chartRange} onRange={setChartRange} dayMode={dayMode} onDayMode={changeDayMode}
+          loading={data.loading} error={data.loadError} retry={data.reloadJournal} />}
         {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}
         {screen === "mealPlan" && <MealPlan />}
         {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} scrollRef={appScrollRef} />}

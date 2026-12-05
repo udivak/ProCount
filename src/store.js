@@ -39,11 +39,7 @@ export function useData(session) {
   };
   useEffect(() => { loadConnectorPermissions(); }, [loadConnectorPermissions]);
   const refreshGuard = useRef(createRefreshGuard());
-  const streakGuard = useRef(createRefreshGuard());
   const [today, setToday] = useState(todayLocal);
-  const [proteinStreak, setProteinStreak] = useState(null);
-  const [streakRevision, refreshStreak] = useState(0);
-  const invalidateStreak = useCallback(() => refreshStreak((revision) => revision + 1), []);
 
   useEffect(() => {
     let timer;
@@ -64,23 +60,6 @@ export function useData(session) {
     };
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    const current = streakGuard.current.capture();
-    supabase.rpc("analytics_protein_streak", { p_to: today, p_today: today }, { get: true })
-      .then(({ data, error }) => {
-        if (alive && current()) setProteinStreak(error ? null : { date: today, count: data });
-      });
-    return () => { alive = false; };
-  }, [today, streakRevision, session.user.id]);
-
-  const mutateJournal = async (operation) => {
-    try {
-      return await streakGuard.current.mutate(() => refreshGuard.current.mutate(operation));
-    } finally {
-      invalidateStreak();
-    }
-  };
   const loadJournal = useCallback(() => refreshGuard.current.readLatest(async () => {
     const since = shiftDate(today, 1 - RANGE_DAYS);
     const [nextEntries, nextFoods, profile] = await Promise.all([
@@ -103,10 +82,7 @@ export function useData(session) {
     setLoading(false);
   }), [today, session.user.id]);
 
-  const reloadJournal = useCallback(() => {
-    invalidateStreak();
-    return loadJournal();
-  }, [invalidateStreak, loadJournal]);
+  const reloadJournal = loadJournal;
 
   useEffect(() => {
     const refresh = () => {
@@ -383,9 +359,9 @@ export function useData(session) {
   }, [session.user.id]);
 
   return {
-    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, loadError, reloadJournal, entries, foods, goal, waterGoal, name, today, proteinStreak: proteinStreak?.date === today ? proteinStreak.count : null, email: session.user.email,
+    connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, loadError, reloadJournal, entries, foods, goal, waterGoal, name, today, email: session.user.email,
     ...Object.fromEntries(Object.entries({ addQuick, addWater, addManual, addAi, addChatEntries, inspectChatRows, deleteEntry, updateEntryMeal, editFoodEntry, setGoal }).map(([key, operation]) =>
-      [key, (...args) => mutateJournal(() => operation(...args))])),
+      [key, (...args) => refreshGuard.current.mutate(() => operation(...args))])),
     ...Object.fromEntries(Object.entries({ saveFood, deleteFood, setWaterGoal, setName }).map(([key, operation]) =>
       [key, (...args) => refreshGuard.current.mutate(() => operation(...args))])),
     readChatDays, sendNutritionChat, compressChatImage: compressToBase64, analyzePhoto, estimateFoodNutrition, estimateMealNutrition, signOut,

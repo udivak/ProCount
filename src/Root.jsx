@@ -20,5 +20,5 @@ export default function Root() {
   if (session === undefined) return <div className="app" />;
   if (!session) return <Login />;
   if (location.pathname === "/oauth/consent") return <OAuthConsent />;
-  return <App session={session} />;
+  return <App key={session.user.id} session={session} />;
 }

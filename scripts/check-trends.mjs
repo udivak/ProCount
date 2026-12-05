@@ -82,6 +82,22 @@ try {
   });
   await page.getByText("109", { exact: true }).waitFor();
   await page.getByText("תיעדת אוכל ב־4 מתוך 5 ימי מעקב").waitFor();
+  await page.getByRole("button", { name: "כל השבוע" }).click();
+  await page.getByText("103", { exact: true }).waitFor();
+  await page.getByText("2 מתוך 5", { exact: true }).waitFor();
+  await page.getByText("פירוט לפי יום").click();
+  await page.getByText("ללא תיעוד", { exact: true }).first().waitFor();
+  await page.getByText("0 גרם", { exact: true }).waitFor();
+  await page.getByText("80 גרם", { exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "מגמות", exact: true }).click();
+  await page.getByText("103", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "א׳–ה׳" }).click();
+  await page.getByRole("button", { name: "4 שבועות" }).click();
+  await page.getByText("97", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "הוסף מזון" }).click();
+  await page.getByRole("button", { name: "סגור", exact: true }).click();
+  assert.ok(!requests.some(url => url.pathname.endsWith("analytics_protein_streak")));
   assert.deepEqual(errors, []);
   console.log("PASS N1 nutrition average and tracking coverage via bottom navigation");
 } finally {
