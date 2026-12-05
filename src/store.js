@@ -10,6 +10,7 @@ import { reconcileDeletedRow } from "./lib/delete.js";
 import { applyReturnedEntry, isValidEntryMealUpdate } from "./lib/meal.js";
 import { confirmsWorkoutSet } from "./lib/workout.js";
 import { defaultStrengthProgress } from "./lib/workout-reading.js";
+import { trainingTrend, workoutTrendWindow } from "./lib/training-trends.js";
 import { confirmsWalkSave } from "./lib/walking.js";
 
 const WALK_DETAILS = "workout_walk_details(environment,distance_m,duration_seconds)";
@@ -366,6 +367,68 @@ export function useData(session) {
       [key, (...args) => refreshGuard.current.mutate(() => operation(...args))])),
     readChatDays, sendNutritionChat, compressChatImage: compressToBase64, analyzePhoto, estimateFoodNutrition, estimateMealNutrition, signOut,
   };
+}
+
+const trendExercise = "workout_session_exercises";
+const trendSession = `${trendExercise}.workout_sessions`;
+const trendSetFields = `id,kind,position,reps,load_kg,session_exercise_id,${trendExercise}!inner(id,session_id,exercise_id,exercise_name,muscle_group,load_mode,weight_basis,reps_basis,workout_sessions!inner(id,performed_on,status,kind))`;
+
+export function useWorkoutTrends(userId, today, enabled) {
+  const [result, setResult] = useState(null);
+  const request = useRef(null);
+  const key = enabled ? `${userId}:${today}` : null;
+
+  useEffect(() => {
+    if (!key) {
+      setResult(null);
+      return;
+    }
+    let active = true;
+    let pending = false;
+    const { since } = workoutTrendWindow(today);
+    const refresh = async () => {
+      if (!active || pending) return;
+      pending = true;
+      setResult(previous => ({
+        key, status: previous?.key === key && previous.data ? "refreshing" : "loading",
+        data: previous?.key === key ? previous.data : null,
+      }));
+      try {
+        const [sessions, sets] = await Promise.allSettled([
+          readAll(() => supabase.from("workout_sessions").select("id,performed_on,created_at,kind,status,template_name")
+            .eq("user_id", userId).eq("status", "completed").gte("performed_on", since).lte("performed_on", today)),
+          readAll(() => supabase.from("workout_sets").select(trendSetFields).eq("user_id", userId).eq("kind", "work")
+            .eq(`${trendSession}.status`, "completed").eq(`${trendSession}.kind`, "strength")
+            .gte(`${trendSession}.performed_on`, since).lte(`${trendSession}.performed_on`, today)),
+        ]);
+        if (!active) return;
+        if (sessions.status === "rejected" || sets.status === "rejected") {
+          setResult({ key, status: "error", data: null });
+        } else {
+          setResult({ key, status: "ready", data: trainingTrend(sessions.value, sets.value, today) });
+        }
+      } catch {
+        if (active) setResult({ key, status: "error", data: null });
+      } finally {
+        pending = false;
+      }
+    };
+    const resume = () => { if (document.visibilityState !== "hidden") refresh(); };
+    request.current = refresh;
+    refresh();
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      active = false;
+      request.current = null;
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [key, today, userId]);
+
+  const retry = () => request.current?.();
+  return key && result?.key === key ? { status: result.status, data: result.data, retry }
+    : { status: "loading", data: null, retry };
 }
 
 // Workout data is loaded only after the workout tab opens. History and progress are separate queries.

@@ -1,6 +1,6 @@
 import { mealWeight, parseMealItems } from "./lib/mealEstimate.js";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useData, useWorkouts, RANGE_DAYS } from "./store.js";
+import { useData, useWorkouts, useWorkoutTrends, RANGE_DAYS } from "./store.js";
 import { headerDate, lastNDates, shiftDate, dayLabel, greeting } from "./lib/date.js";
 import { CALORIE_GOAL, calorieBalance, dailyTotals, dailyWaterTotal, remainingProtein, pct, dailyPace, entriesByMeal, proteinSuggestion } from "./lib/nutrition.js";
 import { acquireRequestLock, captureFoodEstimateRequest, capturePhotoRequest, captureRequestRevision, clearRequestLock, releaseRequestLock } from "./lib/request.js";
@@ -45,6 +45,14 @@ export default function App({ session }) {
 
   const [screen, setScreen] = useState("today");
   const workouts = useWorkouts(session, screen === "workouts", today);
+  const [trendDomain, setTrendDomain] = useState("nutrition");
+  const [trainingWeek, setTrainingWeek] = useState(null);
+  const workoutTrends = useWorkoutTrends(session.user.id, today, screen === "trends" && trendDomain === "training");
+  useEffect(() => {
+    if (workoutTrends.data && !workoutTrends.data.weeks.some(week => week.start === trainingWeek)) {
+      setTrainingWeek(workoutTrends.data.weeks.at(-1).start);
+    }
+  }, [workoutTrends.data, trainingWeek]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [suggested, setSuggested] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -643,7 +651,7 @@ export default function App({ session }) {
         </button>
       </header>
 
-      <div ref={appScrollRef} className="pc-scroll app-scroll" style={{ flex: 1, overflowY: "auto" }}>
+      <div ref={appScrollRef} className="pc-scroll app-scroll" style={{ flex: 1, overflowY: "auto", ...(screen === "trends" ? { paddingInline: 16 } : {}) }}>
         {data.loadError && ["today", "foods"].includes(screen) && (
           <div role="alert" style={{ margin: "8px 20px", color: "#fb8b91" }}>
             טעינת נתוני התזונה נכשלה. <button type="button" onClick={data.reloadJournal}>טעינה מחדש</button>
@@ -651,7 +659,8 @@ export default function App({ session }) {
         )}
         {screen === "today" && <Today totals={vm.totals} goal={goal} progress={vm.proteinProgress} remaining={vm.remaining} pace={vm.pace} calorieProgress={vm.calorieProgress} calorieIntake={vm.calorieIntake} calorieGoal={CALORIE_GOAL} calorieBalance={vm.calorieBalance} waterMl={vm.waterMl} waterEntries={vm.waterEntries} waterLogKey={selectedDay} waterGoal={waterGoal} onAddWater={addWater} waterAdding={waterAdding} waterUndo={waterUndo?.date === selectedDay ? waterUndo : null} onUndoWater={undoWater} waterError={waterError} mealGroups={vm.mealGroups} suggestion={vm.suggestion} onSuggest={() => setSuggested({ date: selectedDay,
           rows: vm.suggestion.foods.map(food => ({id:crypto.randomUUID(), food, qty:1, meal:resolveAddedMeal(defaultMealType(), food, learnedSnacks)})) })} onAdd={openAdd} onDelete={requestEntryDelete} onSelect={openEntryDetail} dayLabel={dayLabel(selectedDay, today)} isToday={selectedDay === today} onToday={() => setSelectedDay(today)} onPrev={prevDay} onNext={nextDay} canPrev={canPrev} canNext={canNext} />}
-        {screen === "trends" && <Trends model={data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal })}
+        {screen === "trends" && <Trends domain={trendDomain} onDomain={setTrendDomain} workoutTrends={workoutTrends}
+          trainingWeek={trainingWeek} onTrainingWeek={setTrainingWeek} model={trendDomain !== "nutrition" || data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode, goal })}
           today={today} range={chartRange} onRange={setChartRange} dayMode={dayMode} onDayMode={changeDayMode}
           loading={data.loading} error={data.loadError} retry={data.reloadJournal} />}
         {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}
@@ -659,7 +668,7 @@ export default function App({ session }) {
         {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} scrollRef={appScrollRef} />}
       </div>
 
-      {!addOpen && !settingsOpen && !editFood && !selectedEntry && !confirm && screen === "trends" && (
+      {!addOpen && !settingsOpen && !editFood && !selectedEntry && !confirm && screen === "trends" && trendDomain === "nutrition" && (
         <button disabled={addSaving} className="h-fab" onClick={openAdd} aria-label="הוסף מזון" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", zIndex: 30, minWidth: 136, height: 48, padding: "0 22px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "1px solid #74f0c8", fontFamily: "inherit", fontSize: 15, fontWeight: 900, background: "#39e6b2", color: "#03120d", borderRadius: 24, cursor: addSaving ? "not-allowed" : "pointer", opacity: addSaving ? .45 : 1, boxShadow: "0 8px 28px rgba(57,230,178,.28)" }}>
           <Plus size={20} sw={3} /> הוסף
         </button>
