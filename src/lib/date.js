@@ -79,3 +79,14 @@ export function greeting(name, d = new Date()) {
     : "לילה טוב";
   return name ? `${part}, ${name}` : part;
 }
+
+// Sunday-start local weeks, oldest first, with the current week ending today.
+export function trendWeeks(today, count) {
+  const weekday = new Date(today + "T12:00:00").getDay();
+  return Array.from({ length: count }, (_, index) => {
+    const isCurrent = index === count - 1;
+    const start = shiftDate(today, -weekday - 7 * (count - 1 - index));
+    const dates = Array.from({ length: isCurrent ? weekday + 1 : 7 }, (_, day) => shiftDate(start, day));
+    return { start, end: dates.at(-1), dates, isCurrent };
+  });
+}

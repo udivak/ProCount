@@ -41,3 +41,21 @@ test("greeting picks the right part of day and appends the name", () => {
   assert.equal(greeting("X", new Date("2026-06-21T03:00:00")), "לילה טוב, X");
   assert.equal(greeting("", new Date("2026-06-21T07:00:00")), "בוקר טוב"); // no name → no comma
 });
+
+test("trends start on Sunday and stop at the local current day", async () => {
+  const { trendWeeks } = await import("./date.js");
+  assert.deepEqual(trendWeeks("2026-12-06", 1), [{
+    start: "2026-12-06", end: "2026-12-06", dates: ["2026-12-06"], isCurrent: true,
+  }]);
+});
+
+test("four calendar weeks end today across year and daylight saving boundaries", async () => {
+  const { trendWeeks } = await import("./date.js");
+  const weeks = trendWeeks("2026-12-05", 4);
+  assert.equal(weeks[0].start, "2026-11-08");
+  assert.equal(weeks.at(-1).end, "2026-12-05");
+  assert.equal(trendWeeks("2027-01-01", 1)[0].start, "2026-12-27");
+  assert.deepEqual(trendWeeks("2026-10-31", 1)[0].dates, [
+    "2026-10-25", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31",
+  ]);
+});

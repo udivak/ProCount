@@ -1,14 +1,15 @@
 import { mealWeight, parseMealItems } from "./lib/mealEstimate.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData, useWorkouts, RANGE_DAYS } from "./store.js";
-import { headerDate, lastNDates, lastNWeeks, weekdayLabel, weekRangeLabel, shiftDate, dayLabel, greeting } from "./lib/date.js";
-import { CALORIE_GOAL, calorieBalance, dailyTotals, dailyWaterTotal, remainingProtein, pct, dailyPace, weekSeries, weeklyAverageSeries, rangeAverages, entriesByMeal, proteinSuggestion } from "./lib/nutrition.js";
+import { headerDate, lastNDates, shiftDate, dayLabel, greeting } from "./lib/date.js";
+import { CALORIE_GOAL, calorieBalance, dailyTotals, dailyWaterTotal, remainingProtein, pct, dailyPace, entriesByMeal, proteinSuggestion } from "./lib/nutrition.js";
 import { acquireRequestLock, captureFoodEstimateRequest, capturePhotoRequest, captureRequestRevision, clearRequestLock, releaseRequestLock } from "./lib/request.js";
 import { withSubmissionLock } from "./lib/submission.js";
 import { foodUndoTarget } from "./lib/delete.js";
 import { defaultMealType, isLearnedSnack, learnedSnackFoods, resolveAddedMeal } from "./lib/meal.js";
 import { Gear, Home, Chart, ListIcon, Plus, Utensils, Dumbbell } from "./lib/icons.jsx";
 import Today from "./screens/Today.jsx";
+import { nutritionTrend } from "./lib/nutrition-trends.js";
 import Trends from "./screens/Trends.jsx";
 import SuggestionDraft from "./screens/SuggestionDraft.jsx";
 import MyFoods from "./screens/MyFoods.jsx";
@@ -23,7 +24,6 @@ import FoodEditor from "./FoodEditor.jsx";
 import ItemDetailModal from "./ItemDetailModal.jsx";
 import ConfirmDialog from "./ConfirmDialog.jsx";
 
-const SCALE = 200, CHART_H = 210;
 const SOURCE = {
   saved: { tag: "מהיר", iconBg: "rgba(52,211,153,.12)", iconColor: "#39e6b2", sub: "מהיר" },
   manual: { tag: "ידני", iconBg: "rgba(96,165,250,.12)", iconColor: "#60a5fa", sub: "הזנה ידנית" },
@@ -231,29 +231,6 @@ export default function App({ session }) {
       return { ...e, id: e.id, name: e.name || "רישום ללא שם", sub: s.sub, tag: s.tag, iconBg: s.iconBg, iconColor: s.iconColor, protein: round(e.protein_g), calories: round(e.calories), grams: e.grams == null ? null : Number(e.grams), proteinRaw: Number(e.protein_g) || 0, raw: e };
     });
 
-    const weeks = lastNWeeks(chartRange === "month" ? 4 : 1);
-    const dates = weeks.flat();
-    const averages = rangeAverages(entries, dates);
-    const series = weekSeries(entries, dates);
-    // Bar height/color share one formula across ranges so the daily goal line stays comparable.
-    const bar = (protein, current, met, label) => ({
-      label,
-      value: round(protein),
-      h: Math.max(2, Math.round((Math.min(protein, SCALE) / SCALE) * CHART_H)),
-      color: current ? "linear-gradient(180deg,#6ee7b7,#39e6b2)" : met ? "#2a9d6f" : "#2b2b31",
-      glow: current ? "0 0 12px rgba(52,211,153,.5)" : "none",
-      labelColor: current ? "#39e6b2" : "#96a49e",
-    });
-    let bars, heading;
-    if (chartRange === "month") {
-      const buckets = weeklyAverageSeries(entries, weeks);
-      bars = buckets.map((w, i) => bar(w.protein, i === weeks.length - 1, w.protein >= goal, weekRangeLabel(w.dates)));
-      heading = "חלבון · 4 שבועות";
-    } else {
-      bars = series.map((d) => bar(d.protein, d.date === today, d.protein >= goal, weekdayLabel(d.date, today)));
-      heading = "חלבון · 7 ימים";
-    }
-
     const foodVm = foods.map((f) => ({ id: f.id, name: f.name, unit: f.unit || "מותאם", protein: round(f.protein_g), calories: round(f.calories), raw: f }));
 
     return {
@@ -269,16 +246,11 @@ export default function App({ session }) {
       todayEntries,
       mealGroups: entriesByMeal(todayEntries),
       suggestion: proteinSuggestion(foods, remainingProtein(t.protein, goal)),
-      bars,
-      heading,
-      goalY: Math.round((Math.min(goal, SCALE) / SCALE) * CHART_H),
-      avg: averages.protein,
-      calAvg: averages.calories.toLocaleString(),
       foodVm,
       // Local estimate only; the server enforces the UTC daily analysis limit.
       aiQuota: 30,
     };
-  }, [entries, foods, goal, today, selectedDay, chartRange]);
+  }, [entries, foods, goal, today, selectedDay]);
 
   const header = { today: { sub: headerDate(), title: "ProCount", greet: greeting(data.name || data.email.split("@")[0]) }, trends: { sub: "מעקב לאורך זמן", title: "מגמות" }, foods: { sub: "התבניות שלי", title: "מאכלים שלי" }, mealPlan: { sub: "התזונה שלך", title: "תפריט" }, workouts: { sub: "תכנית ומעקב", title: "אימונים" } }[screen];
 
@@ -670,7 +642,7 @@ export default function App({ session }) {
         )}
         {screen === "today" && <Today totals={vm.totals} goal={goal} progress={vm.proteinProgress} remaining={vm.remaining} pace={vm.pace} calorieProgress={vm.calorieProgress} calorieIntake={vm.calorieIntake} calorieGoal={CALORIE_GOAL} calorieBalance={vm.calorieBalance} waterMl={vm.waterMl} waterEntries={vm.waterEntries} waterLogKey={selectedDay} waterGoal={waterGoal} onAddWater={addWater} waterAdding={waterAdding} waterUndo={waterUndo?.date === selectedDay ? waterUndo : null} onUndoWater={undoWater} waterError={waterError} mealGroups={vm.mealGroups} suggestion={vm.suggestion} onSuggest={() => setSuggested({ date: selectedDay,
           rows: vm.suggestion.foods.map(food => ({id:crypto.randomUUID(), food, qty:1, meal:resolveAddedMeal(defaultMealType(), food, learnedSnacks)})) })} onAdd={openAdd} onDelete={requestEntryDelete} onSelect={openEntryDetail} dayLabel={dayLabel(selectedDay, today)} isToday={selectedDay === today} onToday={() => setSelectedDay(today)} onPrev={prevDay} onNext={nextDay} canPrev={canPrev} canNext={canNext} />}
-        {screen === "trends" && <Trends goal={goal} streak={data.proteinStreak} avg={vm.avg} bars={vm.bars} goalY={vm.goalY} calAvg={vm.calAvg} heading={vm.heading} range={chartRange} onRange={setChartRange} />}
+        {screen === "trends" && <Trends model={data.loading || data.loadError ? null : nutritionTrend(entries, { today, range: chartRange, dayMode: "weekdays", goal })} range={chartRange} onRange={setChartRange} />}
         {screen === "foods" && <MyFoods onLog={openAdd} foods={vm.foodVm} onNew={() => setEditFood({})} onEdit={(f) => setEditFood(f.raw)} />}
         {screen === "mealPlan" && <MealPlan />}
         {screen === "workouts" && <Workouts data={workouts} onConfirm={setConfirm} scrollRef={appScrollRef} />}
