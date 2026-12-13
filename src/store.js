@@ -686,24 +686,48 @@ export function useWorkouts(session, enabled, today) {
 
   const setExerciseStatus = async (item, status) => {
     if (blocked(item.session_id)) return { error: "pending" };
-    const result = await supabase.rpc("set_workout_exercise_status", {
-      p_id: item.id, p_status: status, p_expected_revision: item.revision,
-    });
-    if (result.data) setDetail((old) => old && ({ ...old, exercises: old.exercises.map((value) => value.id === item.id ? result.data : value) }));
-    return { data: result.data, error: result.error || (!result.data ? new Error("stale") : null) };
+    const matches = row => row?.id === item.id && row.session_id === item.session_id &&
+      row.status === status && row.revision === item.revision + 1;
+    let row;
+    try {
+      const result = await supabase.rpc("set_workout_exercise_status", {
+        p_id: item.id, p_status: status, p_expected_revision: item.revision,
+      });
+      if (!result.error) row = result.data;
+    } catch { /* reconcile below */ }
+    if (!matches(row)) {
+      const read = await loadSession(item.session_id);
+      row = read.data?.exercises.find(e => e.id === item.id);
+      if (!matches(row)) return { error: read.error || new Error("stale") };
+    }
+    mutation.current++;
+    setDetail(old => old?.session.id !== item.session_id ? old : { ...old,
+      exercises: old.exercises.map(e => e.id === row.id && e.revision <= row.revision ? row : e) });
+    return { data: row };
   };
 
   const finishSession = async (sessionRow, partial) => {
-    if (blocked(sessionRow.id)) return { error: "pending" };
-    const result = await supabase.from("workout_sessions")
-      .update({ status: "completed", partial, completed_at: sessionRow.started_at ? new Date().toISOString() : null,
-        revision: sessionRow.revision + 1 })
-      .eq("id", sessionRow.id).eq("revision", sessionRow.revision).eq("status", "in_progress").select().maybeSingle();
-    if (result.data) {
-      setDetail((old) => old && ({ ...old, session: result.data }));
-      setCatalog((old) => ({ ...old, open: old.open?.id === result.data.id ? null : old.open }));
+    if (blocked(sessionRow.id) || sessionRow.status !== "in_progress") return { error: new Error("pending") };
+    const matches = row => row?.id === sessionRow.id && row.user_id === session.user.id &&
+      row.status === "completed" && row.partial === partial && row.revision === sessionRow.revision + 1;
+    let row;
+    try {
+      const result = await supabase.from("workout_sessions")
+        .update({ status: "completed", partial, completed_at: sessionRow.started_at ? new Date().toISOString() : null,
+          revision: sessionRow.revision + 1 })
+        .eq("user_id", session.user.id).eq("id", sessionRow.id).eq("revision", sessionRow.revision)
+        .eq("status", "in_progress").select().maybeSingle();
+      if (!result.error) row = result.data;
+    } catch { /* reconcile below */ }
+    if (!matches(row)) {
+      const read = await loadSession(sessionRow.id);
+      row = read.data?.session;
+      if (!matches(row)) return { error: read.error || new Error("stale") };
     }
-    return { data: result.data, error: result.error || (!result.data ? new Error("stale") : null) };
+    mutation.current++;
+    setDetail(old => old?.session.id === row.id && old.session.revision <= row.revision ? { ...old, session: row } : old);
+    setCatalog(old => ({ ...old, open: old.open?.id === row.id ? null : old.open }));
+    return { data: row };
   };
 
   const loadHistory = async (page = 0, includeCancelled = false, kind = "", pageCount = 1) => {

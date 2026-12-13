@@ -28,6 +28,19 @@ try {
     if (url.origin !== api) return route.abort();
     const answer = json => route.fulfill({ json });
     const name = url.pathname.split("/").at(-1);
+    if (name === "set_workout_exercise_status") {
+      const p = route.request().postDataJSON();
+      const item = items.find(i => i.id === p.p_id);
+      assert.equal(p.p_expected_revision, item.revision);
+      item.status = p.p_status;
+      item.revision++;
+      return route.fulfill({ status: 504, json: {} });
+    }
+    if (name === "workout_sessions" && route.request().method() === "PATCH") {
+      assert.equal(url.searchParams.get("revision"), "eq." + session.revision);
+      Object.assign(session, route.request().postDataJSON());
+      return route.fulfill({ status: 504, json: {} });
+    }
     if (name === "workout_sessions") return answer([session]);
     if (name === "workout_session_exercises") return answer(items);
     if (name === "workout_sets") return answer(rows.filter(r => ["id","session_exercise_id","position"].every(k =>
@@ -94,6 +107,18 @@ try {
   await btn("החל טיוטה לעריכה").click();
   assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "11");
   assert.equal(writes.length, 3);
+  await btn("דלג על התרגיל").click();
+  await list.nth(6).waitFor();
+  assert.match(await list.nth(6).innerText(), /דולג/);
+  await list.nth(6).click();
+  await btn("בטל דילוג").click();
+  await btn("דלג על התרגיל").waitFor();
+  assert.equal(items[6].revision, 3);
+  await page.getByText("אפשרויות אימון").click();
+  await btn("סיים אימון חלקי").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "סיים אימון חלקי" }).click();
+  await page.getByText("האימון נשמר", { exact: true }).first().waitFor();
+  assert.equal(session.status, "completed");
   assert.deepEqual(errors, []);
   console.log("Workout session passed");
 } finally {
