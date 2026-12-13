@@ -143,8 +143,9 @@ export default function Workouts({ data, onConfirm, scrollRef, entryProgress, on
   }, [view, scrollRef]);
 
   const go = (next, location = null) => {
-    scrollTarget.current = location || { top: 0 };
-    currentLocation.current = scrollTarget.current;
+    // WorkoutSession owns its list anchor and exercise focus, including after reload.
+    scrollTarget.current = next === "session" ? null : location || { top: 0 };
+    currentLocation.current = scrollTarget.current || { top: 0 };
     setView(next);
   };
   const rememberOrigin = (tab, focus) => {

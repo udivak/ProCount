@@ -154,6 +154,12 @@ try {
   await btn("חזרה לרשימת התרגילים").click();
   assert.equal(await list.nth(6).evaluate(el => document.activeElement === el), true);
   assert.equal(await page.getByRole("spinbutton").count(), 0);
+  const savedTop = await page.locator(".app-scroll").evaluate(e => e.scrollTop);
+  await enter();
+  await list.nth(6).waitFor();
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  assert.equal(await list.nth(6).evaluate(el => document.activeElement === el), true);
+  assert.ok(Math.abs(await page.locator(".app-scroll").evaluate(e => e.scrollTop) - savedTop) <= 2);
   await list.nth(6).click();
   await btn(/סט 2 · טרם/).click();
   for (const [width,height] of [[320,568],[375,667],[390,844],[667,320],[390,844]]) {

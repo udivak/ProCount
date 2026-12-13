@@ -113,7 +113,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   const { session, exercises, sets } = data.detail;
   const [previous, setPrevious] = useState({});
   const locationKey = `workout-location:${data.userId}:${session.id}`;
-  const drafts = () => data.sessionDrafts(session.id);
+  const drafts = data.sessionDrafts(session.id);
   const [focus, setFocus] = useState(() => {
     if (initialExerciseId) return sessionLocation(exercises, { exerciseId: initialExerciseId,
       position: sets.find(set => set.session_exercise_id === initialExerciseId)?.position ?? 0 });
@@ -127,30 +127,41 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
     const scroller = scrollRef.current;
     const target = listOpen ? [...listRef.current.querySelectorAll("button")].find(b =>
       b.dataset.workoutFocus === "active-" + focus.anchor) : heading.current;
-    if (listOpen) scroller.scrollTop = focus.top;
-    if (target || focus.anchor) {
+    scroller.scrollTop = listOpen ? focus.top : 0;
+    if (target || listOpen) {
       const node = target || listRef.current;
       node.focus({ preventScroll: true });
-      node.scrollIntoView({ block: "nearest" });
+      if (target) node.scrollIntoView({ block: "nearest" });
     }
     return () => { selection.current++; };
   }, [focus.exerciseId, focus.view, scrollRef]);
+  useEffect(() => {
+    if (!listOpen || session.status !== "in_progress") return;
+    const scroller = scrollRef.current;
+    const remember = () => {
+      const active = document.activeElement?.dataset.workoutFocus;
+      const anchor = active?.startsWith("active-") ? active.slice(7) : undefined;
+      data.writeLocal(locationKey, { view: "list", anchor, top: scroller.scrollTop });
+    };
+    scroller.addEventListener("scroll", remember);
+    return () => scroller.removeEventListener("scroll", remember);
+  }, [listOpen, session.status, locationKey, scrollRef]);
   const select = next => {
     selection.current++;
     setNotice(null);
-    const location = sessionLocation(exercises.concat(next?.added || []), next ?
+    const location = sessionLocation(next?.added ? [...exercises, next.added] : exercises, next ?
       { ...next, view: "exercise", top: listOpen ? scrollRef.current.scrollTop : focus.top } :
       { view: "list", anchor: focus.exerciseId, top: focus.top });
     setFocus(location);
     if (session.status === "in_progress") data.writeLocal(locationKey, location);
   };
-  const item = exercises.find(exercise => exercise.id === focus?.exerciseId);
+  const item = exercises.find(exercise => exercise.id === focus.exerciseId);
   const currentSets = sets.filter(set => set.session_exercise_id === item?.id);
   const position = focus?.position;
   const saved = currentSets.find(set => set.position === position);
-  const selector = item && setSlots(item, sets, drafts(), position);
+  const selector = item && setSlots(item, sets, drafts, position);
   const chooseExercise = exercise => {
-    const next = workoutFocus([exercise], sets, drafts());
+    const next = workoutFocus([exercise], sets, drafts);
     select(next || { exerciseId: exercise.id, position: null });
   };
   const [date, setDate] = useState(session.performed_on);
@@ -163,7 +174,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
 
   const [notice, setNotice] = useState(null);
   const noticeRef = useRef(null);
-  const pendingSets = drafts().filter(d => d.attempt).length;
+  const pendingSets = drafts.filter(d => d.attempt).length;
   useEffect(() => {
     let alive = true;
     Promise.all(exercises.map(async (item) => [item.id, await data.loadPrevious(item.exercise_id, session.performed_on, session.id)]))
@@ -185,7 +196,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   const remaining = Math.max(0, Math.ceil((restUntil - now) / 1000));
   const progress = finishCounts(exercises, sets);
   const complete = progress.saved === progress.total && progress.skipped === 0;
-  const finish = () => complete && !drafts().length ? onFinish(false) : onConfirm({
+  const finish = () => complete && !drafts.length ? onFinish(false) : onConfirm({
     title: "לסיים את האימון?", body: `${progress.saved} סטי יעד נשמרו, ${progress.remaining} נותרו ו־${progress.skipped} דולגו. טיוטות לא ייכללו בסיכום.`,
     confirmLabel: complete ? "סיים אימון" : "סיים אימון חלקי", cancelLabel: "המשך אימון", onConfirm: () => onFinish(!complete)
   });
@@ -237,7 +248,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
     {listOpen && <div id="active-workout-exercises" ref={listRef} tabIndex={-1}>
       {exercises.map((exercise,index) => {
         const counts = finishCounts([exercise], sets);
-        const dirty = drafts().filter(d => d.exerciseId === exercise.id);
+        const dirty = drafts.filter(d => d.exerciseId === exercise.id);
         return <button key={exercise.id} data-workout-focus={`active-${exercise.id}`}
           style={{ ...quiet, width: "100%", marginBottom: 6, overflowWrap: "anywhere" }} onClick={() => chooseExercise(exercise)}>
           {index + 1}. {exerciseName(exercise)} · {counts.saved}/{counts.total} תועדו
@@ -269,7 +280,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
         {notice && <div style={{ marginTop: 10 }}>{notice.text}</div>}
       </div>
       {session.status !== "cancelled" && position != null && item.status !== "skipped" && <SetRow key={`${item.id}-${position}-${saved?.revision || 0}`} item={item} position={position} target={item.target_sets[position]}
-        priorToday={currentSets.filter(set => set.position < position).at(-1)} previous={(previous[item.id] || []).find(set => set.set_position === position)} saved={saved} data={data} stored={drafts().find(d => d.exerciseId === item.id && d.position === position)} onSave={saveSet} onSaved={setSaved} />}
+        priorToday={currentSets.filter(set => set.position < position).at(-1)} previous={(previous[item.id] || []).find(set => set.set_position === position)} saved={saved} data={data} stored={drafts.find(d => d.exerciseId === item.id && d.position === position)} onSave={saveSet} onSaved={setSaved} />}
       {session.status !== "cancelled" && <div style={{display:"flex", flexWrap:"wrap", gap:8, marginTop:10}}>
         {item.status !== "skipped" && <button style={quiet} onClick={() => select({ exerciseId: item.id, position: selector.extra })}>+ הוסף סט</button>}
         <button disabled={busy || pendingSets > 0} style={quiet} onClick={async () => {
