@@ -115,3 +115,22 @@ export function setOutcome(values, revision, rows, rejected = false) {
     rows[0].session_exercise_id === values.session_exercise_id && rows[0].position === values.position;
   return unchanged ? rejected ? "failed" : "unknown" : "conflict";
 }
+
+export function nextTarget(item, sets, after) {
+  const count = Math.max(1, item.target_sets.length);
+  const taken = new Set(sets.filter(s => s.session_exercise_id === item.id).map(s => s.position));
+  for (let i = 1; i <= count; i++) {
+    const position = (Math.min(after, count - 1) + i) % count;
+    if (!taken.has(position)) return position;
+  }
+  return null;
+}
+
+export function sessionLocation(items, location) {
+  const { view, exerciseId, position, anchor, top } = location || {};
+  const list = { view: "list", anchor, top: Number.isFinite(top) && top >= 0 ? top : 0 };
+  if ((view && view !== "exercise") || !items.some(e => e.id === exerciseId) ||
+    !(Number.isSafeInteger(position) && position >= 0 && position <= 2147483647 ||
+      (view === "exercise" && position === null))) return list;
+  return { ...list, view: "exercise", exerciseId, position };
+}

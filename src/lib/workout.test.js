@@ -115,3 +115,17 @@ test("missing set after timeout is uncertain, while replacement, move and deleti
   assert.equal(setOutcome(v, 1, [{ ...row, position: 2 }]), "conflict");
   assert.equal(setOutcome(v, 2, [row]), "unknown");
 });
+
+import { nextTarget, sessionLocation } from "./workout.js";
+test("advance within one occurrence then wrap, summarize, and restore legacy positions", () => {
+  const item = { id: "seven", target_sets: [{},{},{}] };
+  const rows = [{ session_exercise_id: "seven", position: 1 }];
+  assert.equal(nextTarget(item, rows, 1), 2);
+  rows.push({ ...rows[0], position: 2 });
+  assert.equal(nextTarget(item, rows, 2), 0);
+  rows.push({ ...rows[0], position: 0 });
+  assert.equal(nextTarget(item, rows, 0), null);
+  assert.equal(sessionLocation([item], { exerciseId: "seven", position: 1 }).position, 1);
+  assert.equal(sessionLocation([item], { exerciseId: "seven", position: -1 }).view, "list");
+  assert.equal(sessionLocation([item], { exerciseId: "gone", position: 0 }).view, "list");
+});
