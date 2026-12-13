@@ -100,7 +100,7 @@ function SetRow({ item, position, target, previous, priorToday, saved, data, sto
         {saving ? "שומר…" : saved ? "עדכן סט" : "שמור סט"}
       </button>
     </div>
-    {!saving && <span style={{ ...muted, display: "block", marginTop: 6, color: status === "נשמר" ? "#8ff0ce" : status === "טרם הוזן" ? muted.color : "#e6c56f" }}>{status}</span>}
+    {(!saving || draft.temporary) && <span style={{ ...muted, display: "block", marginTop: 6, color: status === "נשמר" ? "#8ff0ce" : status === "טרם הוזן" ? muted.color : "#e6c56f" }}>{status}</span>}
     <details><summary>פרטי סט</summary>
       <label style={{ ...muted, flex: 1 }}>סוג סט<select style={input} value={draft.kind} onChange={(event) => change({ kind: event.target.value })}><option value="work">עבודה</option><option value="warmup">חימום</option></select></label>
     <label style={{ ...muted, display: "block", marginTop: 8 }}>הערה לסט<input style={input} value={draft.note} onChange={(event) => change({ note: event.target.value })} /></label>
@@ -253,7 +253,8 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
           style={{ ...quiet, width: "100%", marginBottom: 6, overflowWrap: "anywhere" }} onClick={() => chooseExercise(exercise)}>
           {index + 1}. {exerciseName(exercise)} · {counts.saved}/{counts.total} תועדו
           {exercise.status === "skipped" ? ` · דולג (${counts.skipped})` : !counts.remaining && " · הושלם"}
-          {dirty.length > 0 && (dirty.some(d => d.attempt) ? " · ממתין לאימות" : " · טיוטה")}
+          {dirty.some(d => d.attempt) && " · ממתין לאימות"}
+          {dirty.some(d => d.temporary) ? " · טיוטה זמנית בלבד" : dirty.some(d => !d.attempt) && " · טיוטה"}
         </button>;
       })}
     </div>}

@@ -357,7 +357,11 @@ export function useData(session) {
   }, [session]);
 
   const signOut = useCallback(() => {
-    for (const key of Object.keys(localStorage)) if (key.startsWith(`workout-draft:${session.user.id}:`)) localStorage.removeItem(key);
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(`workout-draft:${session.user.id}:`)) localStorage.removeItem(key);
+      }
+    } catch { /* unavailable storage must not prevent signing out */ }
     return supabase.auth.signOut();
   }, [session.user.id]);
 

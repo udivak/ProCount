@@ -70,8 +70,13 @@ try {
       const row = Object.fromEntries(Object.entries(p).filter(([k]) => k !== "p_expected_revision").map(([k,v]) => [k.slice(2),v]));
       row.revision = p.p_expected_revision + 1;
       const timeout = p.p_reps === 14 && writes.length === 2;
+      if (p.p_reps === 19) return route.fulfill({ status: 400, json: { message: "invalid_set", code: "P0001" } });
       if (p.p_reps === 16) await new Promise(resolve => { releaseSave = resolve; });
-      if (!timeout) rows.push(row);
+      if (p.p_expected_revision) {
+        const index = rows.findIndex(s => s.id === row.id);
+        assert.equal(rows[index].revision, p.p_expected_revision);
+        rows[index] = row;
+      } else if (!timeout) rows.push(row);
       if (p.p_reps === 17) {
         rows[rows.length - 1] = { ...row, revision: 2, reps: 18 };
         await new Promise(resolve => { releaseSave = resolve; });
@@ -255,6 +260,29 @@ try {
   assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "17");
   await btn("טען מהשרת").click();
   assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "18");
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith("workout-draft:")) throw new DOMException("Quota full", "QuotaExceededError");
+      return original.call(this, key, value);
+    };
+  });
+  await fill(19);
+  await page.getByText(/טיוטה זמנית בלבד/).waitFor();
+  await btn("עדכן סט").click();
+  await page.getByRole("alert").filter({ hasText: /סט 1 לא נשמר/ }).waitFor();
+  await btn("חזרה לרשימת התרגילים").click();
+  assert.match(await list.nth(7).innerText(), /טיוטה זמנית/);
+  await list.nth(7).click();
+  await btn(/סט 2 · טרם/).click();
+  await btn(/סט 1 · לא נשמר/).click();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "19");
+  await fill(20);
+  await btn("עדכן סט").click();
+  await page.getByText(/סט 1 עודכן/).waitFor();
+  assert.equal(rows.length, 6);
+  assert.equal(rows.at(-1).revision, 3);
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "20");
   await page.getByText("אפשרויות אימון").click();
   await btn("סיים אימון חלקי").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "סיים אימון חלקי" }).click();
@@ -269,6 +297,11 @@ try {
   assert.equal(await btn("ערוך שם באימון הזה").count(), 0);
   await btn("חזרה לפרטי האימון").click();
   await btn(/כינוי אישי/).waitFor();
+  session.status = "cancelled";
+  await page.reload();
+  await btn("אימונים").click();
+  await page.getByRole("region", { name: "פרטי אימון כוח" }).waitFor();
+  assert.equal(await page.getByText("פעולות", { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log("Workout session passed");
 } finally {
