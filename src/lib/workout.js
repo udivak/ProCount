@@ -107,3 +107,11 @@ export function finishCounts(exercises, sets) {
   }
   return { total, saved, skipped, remaining: total - saved - skipped };
 }
+
+export function setOutcome(values, revision, rows, rejected = false) {
+  if (rows.length === 1 && confirmsWorkoutSet(rows[0], values, revision)) return "saved";
+  const unchanged = revision === 0 ? rows.length === 0 :
+    rows.length === 1 && rows[0].id === values.id && rows[0].revision === revision &&
+    rows[0].session_exercise_id === values.session_exercise_id && rows[0].position === values.position;
+  return unchanged ? rejected ? "failed" : "unknown" : "conflict";
+}

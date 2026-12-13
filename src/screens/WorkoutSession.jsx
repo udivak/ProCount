@@ -10,53 +10,46 @@ const button = { minHeight: 44, border: "1px solid #39e6b2", borderRadius: 12, b
 const quiet = { ...button, background: "#17231e", color: "#8ff0ce", borderColor: "#315747" };
 const muted = { color: "#8a9994", fontSize: 12 };
 
-function SetRow({ item, position, target, previous, priorToday, saved, userId, sessionId, onSave, onSaved }) {
-  const key = `workout-draft:${userId}:${sessionId}:${item.id}:${position}`;
-  const stored = (() => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } })();
-  const compatible = stored && stored.baseRevision === (saved?.revision || 0);
-  const [draft, setDraft] = useState(compatible ? stored : {
-    id: saved?.id || crypto.randomUUID(), load: saved?.load_kg ?? "", reps: saved?.reps ?? "",
-    kind: saved?.kind || "work", note: saved?.note || "", baseRevision: saved?.revision || 0,
-  });
-  const [status, setStatus] = useState(compatible ? "טיוטה מקומית" : saved ? "נשמר" : "טרם הוזן");
+function SetRow({ item, position, target, previous, priorToday, saved, data, stored, onSave, onSaved }) {
+  const { session } = data.detail;
+  const key = `workout-draft:${data.userId}:${session.id}:${item.id}:${position}`;
+  const [id] = useState(() => crypto.randomUUID());
+  const draft = stored || { id: saved?.id || id, load: saved?.load_kg ?? "", reps: saved?.reps ?? "",
+    kind: saved?.kind || "work", note: saved?.note || "", baseRevision: saved?.revision || 0 };
   const [error, setError] = useState("");
-  const lock = useRef(false);
-  const saving = status === "שומר…";
-  useEffect(() => { if (compatible) return; if (stored) localStorage.removeItem(key); }, [key]);
-
-  const change = (patch) => {
-    if (lock.current) return;
-    const next = { ...draft, ...patch, updated: Date.now() };
-    setDraft(next);
-    localStorage.setItem(key, JSON.stringify(next));
-    setStatus("טיוטה מקומית");
+  const saving = draft.phase === "saving";
+  const unresolved = !!draft.attempt;
+  const conflict = !unresolved && (draft.phase === "conflict" || draft.baseRevision !== (saved?.revision || 0) ||
+    (saved && draft.id !== saved.id));
+  const status = !stored ? saved ? "נשמר" : "טרם הוזן" :
+    (saved ? "עריכה בטיוטה" : "טיוטה") + (draft.temporary ? " זמנית בלבד · תימחק ברענון" : " במכשיר");
+  const change = patch => {
+    data.writeLocal(key, { ...draft, ...patch, phase: null, updated: Date.now() });
     setError("");
   };
   const copy = set => change({ load: set.load_kg ?? "", reps: set.reps, kind: set.kind });
   const save = async () => {
-    if (lock.current) return;
     const parsed = parseSet(draft.load, draft.reps, item.load_mode);
     if (!parsed) { setError("הזן חזרות חיוביות ומשקל תקין."); return; }
-    lock.current = true;
-    setStatus("שומר…");
     setError("");
-    let result;
-    try {
-      result = await onSave({ id: draft.id, session_exercise_id: item.id, position,
-        kind: draft.kind, note: draft.note, ...parsed }, saved);
-    } catch (error) { result = { error }; }
-    lock.current = false;
-    if (result.error) {
-      setStatus("טיוטה מקומית");
-      setError("לא התקבל אישור שמירה. הערכים נשארו בטיוטה. נסה שוב.");
-      return;
-    }
-    localStorage.removeItem(key);
-    setStatus("נשמר");
-    onSaved(result.data, !!saved);
+    const attempt = draft.attempt || { token: crypto.randomUUID(), started: Date.now(), revision: draft.baseRevision,
+      rest: session.status === "in_progress" ? item.rest_seconds : 0,
+      values: { id: draft.id, session_exercise_id: item.id, position, kind: draft.kind, note: draft.note.trim(), ...parsed } };
+    const result = await onSave(key, { ...draft, sessionId: session.id, attempt }, draft.phase === "unknown");
+    if (!result.error) onSaved(result.data, !!attempt.revision);
   };
 
-  return <fieldset disabled={saving} style={{ border: "1px solid #27302c", borderRadius: 12, padding: 10, margin: "12px 0 0", minWidth: 0 }}>
+  return <>
+    {conflict && <div role="alert">
+      סט {position + 1} השתנה מאז שפתחת אותו. בשרת: {saved ? `${saved.reps} חזרות · ${saved.load_kg ?? "משקל גוף"} · ${saved.kind === "work" ? "עבודה" : "חימום"} · ${saved.note || ""}` : "אין סט במיקום זה"}
+      <button style={quiet} onClick={() => data.writeLocal(key, null)}>טען מהשרת</button>
+      <button style={quiet} onClick={() => change({ id: saved?.id || crypto.randomUUID(), baseRevision: saved?.revision || 0 })}>החל טיוטה לעריכה</button>
+    </div>}
+    {!saving && unresolved && <div role="alert">סט {position + 1} עדיין לא אומת
+      <button style={quiet} onClick={save}>{draft.phase === "retry" ? "נסה שוב" : "בדוק שוב"}</button>
+    </div>}
+    {draft.phase === "failed" && <div role="alert">{item.exercise_name} · סט {position + 1} לא נשמר</div>}
+  <fieldset disabled={unresolved || conflict} style={{ border: "1px solid #27302c", borderRadius: 12, padding: 10, margin: "12px 0 0", minWidth: 0 }}>
     <legend style={{ color: "#8ff0ce", fontWeight: 700 }}>סט {position + 1}</legend>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
       <label style={muted}>ק״ג{item.load_mode === "assisted" ? " סיוע" : ""}{item.weight_basis === "per_hand" ? " לכל יד" : ""}<input aria-label={`ק״ג${item.load_mode === "assisted" ? " סיוע" : ""}${item.weight_basis === "per_hand" ? " לכל יד" : ""} שבוצעו בסט ${position + 1}`} dir="ltr" type="number" inputMode="decimal" min="0" step="any" placeholder={target?.load_kg == null ? "" : String(target.load_kg)} value={draft.load} onChange={(event) => change({ load: event.target.value })} style={input} /><span style={{ display: "block", marginTop: 4 }}>מתוכנן: <bdi>{target ? workoutLoadLabel(target.load_kg, item.load_mode) : "—"}</bdi></span></label>
@@ -77,25 +70,23 @@ function SetRow({ item, position, target, previous, priorToday, saved, userId, s
     <label style={{ ...muted, display: "block", marginTop: 8 }}>הערה לסט<input style={input} value={draft.note} onChange={(event) => change({ note: event.target.value })} /></label>
     </details>
     {error && <div role="alert" style={{ color: "#fb8b91", fontSize: 12, marginTop: 6 }}>{error}</div>}
-  </fieldset>;
+  </fieldset></>;
 }
 
 export default function WorkoutSession({ data, busy, run, onBack, onFinish, onConfirm, initialExerciseId, backLabel = "חזרה" }) {
   const { session, exercises, sets } = data.detail;
   const [previous, setPrevious] = useState({});
-  const prefix = `workout-draft:${data.userId}:${session.id}:`;
   const locationKey = `workout-location:${data.userId}:${session.id}`;
-  const drafts = () => Object.keys(localStorage).filter(key => key.startsWith(prefix)).flatMap(key => {
-    const [exerciseId, position] = key.slice(prefix.length).split(":");
-    try { return [{ ...JSON.parse(localStorage.getItem(key)), exerciseId, position: Number(position) }]; }
-    catch { return []; }
-  });
+  const drafts = () => data.sessionDrafts(session.id);
   const [focus, setFocus] = useState(() => {
     const initialExercise = exercises.find((exercise) => exercise.id === initialExerciseId);
     if (initialExercise) {
       const initialSet = sets.find((set) => set.session_exercise_id === initialExerciseId);
       return { exerciseId: initialExercise.id, position: initialSet?.position ?? 0 };
     }
+    const changed = drafts().find(d => exercises.some(e => e.id === d.exerciseId) &&
+      d.baseRevision !== (sets.find(r => r.session_exercise_id === d.exerciseId && r.position === d.position)?.revision || 0));
+    if (changed) return { exerciseId: changed.exerciseId, position: changed.position };
     let location;
     try { location = JSON.parse(localStorage.getItem(locationKey)); } catch { /* use draft */ }
     return workoutFocus(exercises, sets, [...drafts(), ...(location ? [location] : [])]);
@@ -104,9 +95,9 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
   const select = (next) => {
     setFocus(next);
     setListOpen(false);
-    if (!next) { localStorage.removeItem(locationKey); return; }
+    if (!next) { data.writeLocal(locationKey, null); return; }
     const saved = sets.find(set => set.session_exercise_id === next.exerciseId && set.position === next.position);
-    localStorage.setItem(locationKey, JSON.stringify({ ...next, baseRevision: saved?.revision || 0, updated: Date.now() }));
+    data.writeLocal(locationKey, { ...next, baseRevision: saved?.revision || 0, updated: Date.now() });
   };
   const item = exercises.find(exercise => exercise.id === focus?.exerciseId);
   const currentSets = sets.filter(set => set.session_exercise_id === item?.id);
@@ -117,15 +108,15 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     select(next || { exerciseId: exercise.id, position: 0 });
   };
   const [date, setDate] = useState(session.performed_on);
-  const [restUntil, setRestUntil] = useState(() => Number(localStorage.getItem(`workout-timer:${data.userId}:${session.id}`)) || 0);
+  const timerKey = `workout-timer:${data.userId}:${session.id}`;
+  const timer = data.readLocal(timerKey);
+  const restUntil = typeof timer === "number" ? timer : timer?.until || 0;
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState("");
   const [addingExercise, setAddingExercise] = useState(false);
 
   const [notice, setNotice] = useState(null);
-  const [pendingSets, setPendingSets] = useState(0);
-  const timerKey = `workout-timer:${data.userId}:${session.id}`;
-
+  const pendingSets = drafts().filter(d => d.attempt).length;
   useEffect(() => {
     let alive = true;
     Promise.all(exercises.map(async (item) => [item.id, await data.loadPrevious(item.exercise_id, session.performed_on, session.id)]))
@@ -133,6 +124,7 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     return () => { alive = false; };
   }, [session.id, session.performed_on, exercises]);
   useEffect(() => {
+    setNow(Date.now());
     if (restUntil <= Date.now()) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -142,13 +134,6 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     const timeout = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timeout);
   }, [notice]);
-  const startRest = (seconds) => {
-    if (!seconds) return;
-    const until = Date.now() + seconds * 1000;
-    localStorage.setItem(timerKey, String(until));
-    setRestUntil(until);
-    setNow(Date.now());
-  };
   const remaining = Math.max(0, Math.ceil((restUntil - now) / 1000));
   const progress = finishCounts(exercises, sets);
   const complete = progress.saved === progress.total && progress.skipped === 0;
@@ -156,17 +141,15 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     title: "לסיים את האימון?", body: `${progress.saved} סטי יעד נשמרו, ${progress.remaining} נותרו ו־${progress.skipped} דולגו. טיוטות לא ייכללו בסיכום.`,
     confirmLabel: "סיים אימון חלקי", cancelLabel: "המשך אימון", onConfirm: () => onFinish(true)
   });
-  const saveSet = async (values, current) => {
+  const saveSet = (...args) => {
     setNotice(null);
-    setPendingSets((count) => count + 1);
-    try { return await data.saveSet(values, current); }
-    finally { setPendingSets((count) => count - 1); }
+    return data.saveSet(...args);
   };
   const setSaved = (row, edited) => {
     const duplicate = exercises.filter(e => e.exercise_name === item.exercise_name).length > 1;
     const label = item.exercise_name + (duplicate ? " · תרגיל " + (item.position + 1) : "");
     setNotice({ text: `${label} · סט ${row.position + 1} ${edited ? "עודכן" : "נשמר"}` });
-    if (!edited && session.status === "in_progress") startRest(item.rest_seconds);
+
     const updatedSets = [...sets.filter(set => set.id !== row.id), row];
     select(workoutFocus(exercises, updatedSets, drafts()));
   };
@@ -195,7 +178,7 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
       {session.kind === "strength" && session.status === "in_progress" &&
         <button style={{ ...quiet, display: "block", marginTop: 12 }} disabled={busy || pendingSets > 0} onClick={() => setAddingExercise(true)}>+ הוסף תרגיל</button>}
       </details>
-      {session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {localStorage.removeItem(timerKey); setRestUntil(0);}}>המשך עכשיו</button></div>}
+      {session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {data.writeLocal(timerKey, { started: Date.now(), until: 0 });}}>המשך עכשיו</button></div>}
     </div>
     {addingExercise && <AddWorkoutExercise sessionId={session.id} sessionExercises={exercises} catalog={data.exercises}
       onAdd={data.addSessionExercise} onAdded={exerciseAdded} onClose={() => setAddingExercise(false)} />}
@@ -216,7 +199,7 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
       <strong style={{ fontSize: 21 }}>{item.exercise_name}</strong>
       {item.notes && <div style={muted}>{item.notes}</div>}
       {session.status !== "cancelled" && item.status !== "skipped" && <SetRow key={`${item.id}-${position}-${saved?.revision || 0}`} item={item} position={position} target={item.target_sets[position]}
-        priorToday={currentSets.filter(set => set.position < position).at(-1)} previous={(previous[item.id] || []).find(set => set.set_position === position)} saved={saved} userId={data.userId} sessionId={session.id} onSave={saveSet} onSaved={setSaved} />}
+        priorToday={currentSets.filter(set => set.position < position).at(-1)} previous={(previous[item.id] || []).find(set => set.set_position === position)} saved={saved} data={data} stored={drafts().find(d => d.exerciseId === item.id && d.position === position)} onSave={saveSet} onSaved={setSaved} />}
       {currentSets.map(set => <button disabled={pendingSets > 0} key={set.id} style={{ ...quiet, display: "block", width: "100%", marginTop: 6 }} onClick={() => select({exerciseId: item.id, position: set.position})}>
         סט {set.position + 1} · {set.reps} חזרות {set.load_kg != null && `· ${set.load_kg} ק״ג`} · עריכה
       </button>)}

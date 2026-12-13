@@ -102,3 +102,16 @@ test("partial finish counts saved targets on skipped exercises and excludes extr
   assert.deepEqual(finishCounts([{id:"a", target_sets:[{},{}], status:"skipped"}, {id:"b", target_sets:[{}]}],
     [{session_exercise_id:"a", position:0}, {session_exercise_id:"a", position:2}]), {saved:1, skipped:1, remaining:1, total:3});
 });
+
+import { setOutcome } from "./workout.js";
+test("missing set after timeout is uncertain, while replacement, move and deletion conflict", () => {
+  const v = { id: "a", position: 0, session_exercise_id: "i", load_kg: 0, reps: 8, kind: "work" };
+  const row = { ...v, revision: 2 };
+  assert.equal(setOutcome(v, 0, [], false), "unknown");
+  assert.equal(setOutcome(v, 0, [], true), "failed");
+  assert.equal(setOutcome(v, 1, [], false), "conflict");
+  assert.equal(setOutcome(v, 1, [row]), "saved");
+  assert.equal(setOutcome(v, 0, [{ ...row, id: "b" }]), "conflict");
+  assert.equal(setOutcome(v, 1, [{ ...row, position: 2 }]), "conflict");
+  assert.equal(setOutcome(v, 2, [row]), "unknown");
+});

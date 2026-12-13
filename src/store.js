@@ -8,7 +8,7 @@ import { gramsPerServing } from "./lib/nutrition.js";
 import { findExactFood, insertOrFind, nonNegativeNumber, saveLoggedFood } from "./lib/write.js";
 import { reconcileDeletedRow } from "./lib/delete.js";
 import { applyReturnedEntry, isValidEntryMealUpdate } from "./lib/meal.js";
-import { confirmsWorkoutSet } from "./lib/workout.js";
+import { confirmsWorkoutSet, setOutcome } from "./lib/workout.js";
 import { defaultStrengthProgress } from "./lib/workout-reading.js";
 import { trainingTrend, workoutTrendWindow } from "./lib/training-trends.js";
 import { confirmsWalkSave } from "./lib/walking.js";
@@ -510,7 +510,48 @@ export function useWorkouts(session, enabled, today) {
     return { data: result.data, error: result.error || (!result.data ? new Error("stale") : null) };
   };
 
+  const mutation = useRef(0);
+  const locks = useRef(new Set());
+  const volatile = useRef(new Map());
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const warn = event => {
+      if ([...volatile.current].some(([k,v]) => k.startsWith("workout-draft:") && v)) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  const readLocal = key => {
+    if (volatile.current.has(key)) return volatile.current.get(key);
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+  };
+  const writeLocal = (key, value) => {
+    try {
+      if (value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+      volatile.current.delete(key);
+    } catch { volatile.current.set(key, value); }
+    refresh(n => n + 1);
+  };
+  const sessionDrafts = id => {
+    const prefix = `workout-draft:${session.user.id}:${id}:`;
+    const keys = new Set(volatile.current.keys());
+    try { Object.keys(localStorage).forEach(k => keys.add(k)); } catch { /* memory only */ }
+    return [...keys].filter(k => k.startsWith(prefix)).flatMap(key => {
+      const [exerciseId, pos] = key.slice(prefix.length).split(":");
+      const d = readLocal(key);
+      if (!d?.id || !/^\d+$/.test(pos)) return [];
+      return [{ ...d, key, exerciseId, position: Number(pos), temporary: volatile.current.has(key),
+        phase: locks.current.has(key) ? "saving" : d.phase }];
+    });
+  };
+  const blocked = id => sessionDrafts(id).some(d => d.attempt);
+
   const loadSession = async (id) => {
+    const version = mutation.current;
     const request = ++detailRequest.current;
     const [sessionResult, exercisesResult, swimResult] = await Promise.all([
       supabase.from("workout_sessions").select(`*,${WALK_DETAILS}`).eq("id", id).maybeSingle(),
@@ -531,6 +572,7 @@ export function useWorkouts(session, enabled, today) {
     const { workout_walk_details: walk, ...sessionRow } = sessionResult.data;
     if (sessionRow.kind === "walking" && !walk) return { error: new Error("missing_walk_details") };
     const next = { session: sessionRow, exercises, sets, swim: swimResult.data, walk };
+    if (request === detailRequest.current && version !== mutation.current) return loadSession(id);
     if (request === detailRequest.current) {
       setDetail((old) => old?.session.id === id && old.session.revision > next.session.revision ? old : next);
     }
@@ -549,26 +591,59 @@ export function useWorkouts(session, enabled, today) {
     return result;
   };
 
-  const saveSet = async (values, current = null) => {
-    const revision = current?.revision || 0;
-    const confirm = (row) => confirmsWorkoutSet(row, values, revision);
-    let result;
+  const saveSet = async (key, draft, checkOnly = false) => {
+    const { values, revision, started, rest, token } = draft.attempt;
+    if (locks.current.has(key)) return { error: "busy" };
+    locks.current.add(key);
+    writeLocal(key, { ...draft, phase: "unknown" });
+    let result = {};
+    let phase = "unknown";
+    let row;
     try {
-      result = await supabase.rpc("save_workout_set", {
-        p_id: values.id, p_session_exercise_id: values.session_exercise_id,
-        p_position: values.position, p_kind: values.kind, p_load_kg: values.load_kg,
-        p_reps: values.reps, p_note: values.note || null, p_expected_revision: revision,
-      });
-    } catch (error) { result = { error }; }
-    if (result.error || !confirm(result.data)) {
-      const readback = await supabase.from("workout_sets").select("*").eq("id", values.id)
-        .eq("session_exercise_id", values.session_exercise_id).eq("position", values.position).maybeSingle();
-      if (readback.error || !confirm(readback.data)) {
-        return { data: null, error: result.error || readback.error || new Error("set_conflict") };
+      if (!checkOnly) {
+        try {
+          result = await supabase.rpc("save_workout_set", {
+            p_id: values.id, p_session_exercise_id: values.session_exercise_id,
+            p_position: values.position, p_kind: values.kind, p_load_kg: values.load_kg,
+            p_reps: values.reps, p_note: values.note || null, p_expected_revision: revision,
+          });
+        } catch (error) { result = { error }; }
       }
-      result = readback;
+      if (!result.error && confirmsWorkoutSet(result.data, values, revision)) {
+        phase = "saved";
+        row = result.data;
+      } else {
+        const [byId, bySlot] = await Promise.all([
+          supabase.from("workout_sets").select("*").eq("id", values.id).maybeSingle(),
+          supabase.from("workout_sets").select("*").eq("session_exercise_id", values.session_exercise_id)
+            .eq("position", values.position).maybeSingle(),
+        ]);
+        if (!byId.error && !bySlot.error) {
+          const rows = [byId.data, bySlot.data].filter(Boolean);
+          if (rows.length === 2 && rows[0].id === rows[1].id && rows[0].revision === rows[1].revision) rows.pop();
+          phase = setOutcome(values, revision, rows, ["invalid_set", "23514", "42501"].includes(result.error?.message) ||
+            ["23514", "42501"].includes(result.error?.code));
+          row = rows[0];
+          if (phase === "unknown" && checkOnly) phase = "retry";
+          if (phase === "conflict" && detail.session.id === draft.sessionId) await loadSession(draft.sessionId);
+        }
+      }
+    } catch { phase = "unknown"; }
+    finally { locks.current.delete(key); refresh(n => n + 1); }
+    if (readLocal(key)?.attempt?.token !== token) return { error: "superseded" };
+    if (phase !== "saved") {
+      const unresolved = phase === "unknown" || phase === "retry";
+      writeLocal(key, { ...draft, phase, attempt: unresolved ? draft.attempt : null });
+      return { error: phase };
     }
-    const row = result.data;
+    writeLocal(key, null);
+    mutation.current++;
+    if (!revision && rest) {
+      const timerKey = `workout-timer:${session.user.id}:${draft.sessionId}`;
+      const timer = readLocal(timerKey);
+      if (!timer || typeof timer === "number" || timer.started < started)
+        writeLocal(timerKey, { started, until: started + rest * 1000, token });
+    }
     setDetail((old) => {
       if (!old?.exercises.some((item) => item.id === row.session_exercise_id) ||
         old.sets.some((set) => set.id === row.id && set.revision > row.revision)) return old;
@@ -576,7 +651,7 @@ export function useWorkouts(session, enabled, today) {
         !(set.session_exercise_id === row.session_exercise_id && set.position === row.position));
       return { ...old, sets: [...sets, row].sort((a, b) => a.position - b.position) };
     });
-    return result;
+    return { data: row };
   };
 
   const addSessionExercise = async ({ sessionId, itemId, exerciseId, newExercise }) => {
@@ -610,6 +685,7 @@ export function useWorkouts(session, enabled, today) {
   };
 
   const setExerciseStatus = async (item, status) => {
+    if (blocked(item.session_id)) return { error: "pending" };
     const result = await supabase.rpc("set_workout_exercise_status", {
       p_id: item.id, p_status: status, p_expected_revision: item.revision,
     });
@@ -618,6 +694,7 @@ export function useWorkouts(session, enabled, today) {
   };
 
   const finishSession = async (sessionRow, partial) => {
+    if (blocked(sessionRow.id)) return { error: "pending" };
     const result = await supabase.from("workout_sessions")
       .update({ status: "completed", partial, completed_at: sessionRow.started_at ? new Date().toISOString() : null,
         revision: sessionRow.revision + 1 })
@@ -799,7 +876,7 @@ export function useWorkouts(session, enabled, today) {
   return { ...catalog, detail, history, hasMore, today, consistency: consistency?.to === today ? consistency : null, consistencyError, loading, error, userId: session.user.id,
     loadCatalog, saveExercise, archiveExercise, saveTemplate, archiveTemplate,
     saveSwim, findSwimOnDate, loadCardioProgress, loadLatestSwim, loadProgressChoices, saveWalk,
-    loadSession, startSession, saveSet, addSessionExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, loadPlanPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
+    readLocal, writeLocal, sessionDrafts, loadSession, startSession, saveSet, addSessionExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, loadPlanPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
 }
 
 function compressToBase64(file, max = 1024, quality = 0.8) {

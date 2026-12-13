@@ -37,8 +37,9 @@ try {
       writes.push(p);
       const row = Object.fromEntries(Object.entries(p).filter(([k]) => k !== "p_expected_revision").map(([k,v]) => [k.slice(2),v]));
       row.revision = p.p_expected_revision + 1;
-      if (p.p_reps !== 14) rows.push(row);
-      if (p.p_reps >= 13) return route.fulfill({ status: 504, json: { message: "timeout" } });
+      const timeout = p.p_reps === 14 && writes.length === 2;
+      if (!timeout) rows.push(row);
+      if (timeout || p.p_reps === 13) return route.fulfill({ status: 504, json: { message: "timeout" } });
       return answer(row);
     }
     return answer([]);
@@ -61,6 +62,24 @@ try {
   assert.equal(rows.length, 1);
   assert.match(await page.locator("body").innerText(), /האק סקוואט .*סט 1 נשמר/);
   assert.equal(await page.getByText("לא נשמר").count(), 0);
+  await btn("המשך עכשיו").click();
+  await fill(14);
+  await btn("שמור סט").click();
+  await page.getByText(/סט 2 עדיין לא אומת/).waitFor();
+  await enter();
+  await btn("בדוק שוב").click();
+  assert.equal(writes.length, 2);
+  await btn("נסה שוב").click();
+  await page.getByText(/סט 2 נשמר/).waitFor();
+  assert.deepEqual(writes[1], writes[2]);
+  assert.equal(rows.length, 2);
+  await fill(11);
+  rows.push({ ...rows[1], id: uuid(888), position: 2, reps: 9 });
+  await enter();
+  await page.getByText(/השתנה מאז/).waitFor();
+  await btn("החל טיוטה לעריכה").click();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "11");
+  assert.equal(writes.length, 3);
   assert.deepEqual(errors, []);
   console.log("Workout session passed");
 } finally {
