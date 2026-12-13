@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { api, server, html } from "./fixtures/app-server.mjs";
+import { userId, uuid } from "./fixtures/trends.mjs";
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
+const session = { id: uuid(500), user_id: userId, revision: 1, status: "in_progress", kind: "strength", template_name: "אימון C", performed_on: "2026-12-13" };
+const items = Array.from({ length: 9 }, (_, position) => ({
+  id: uuid(600 + position), session_id: session.id, exercise_id: uuid(700 + position), position, revision: 1,
+  exercise_name: ["האק סקוואט (hack squat)",,,,,,"פשיטות מרפקים בפולי עליון","כפיפות מרפקים בשיפוע חיובי כנגד משקולות יד"][position] || "תרגיל מספר " + (position + 1),
+  muscle_group: "רגליים", status: "pending", rest_seconds: 60, load_mode: "external",
+  target_sets: Array(3).fill({ reps_min: 10, reps_max: 10, load_kg: 40 }),
+}));
+const rows = [], writes = [], errors = [];
+let browser;
+try {
+  await server.listen();
+  const base = "http://127.0.0.1:" + server.httpServer.address().port;
+  browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
+  page.setDefaultTimeout(3000);
+  page.on("pageerror", e => errors.push(e.message));
+  await page.clock.setFixedTime(new Date("2026-12-13T12:00:00+02:00"));
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin === base) return url.pathname === "/" ?
+      route.fulfill({ contentType: "text/html", body: await server.transformIndexHtml("/", html) }) : route.continue();
+    if (url.origin !== api) return route.abort();
+    const answer = json => route.fulfill({ json });
+    const name = url.pathname.split("/").at(-1);
+    if (name === "workout_sessions") return answer([session]);
+    if (name === "workout_session_exercises") return answer(items);
+    if (name === "workout_sets") return answer(rows.filter(r => ["id","session_exercise_id","position"].every(k =>
+      !url.searchParams.has(k) || url.searchParams.get(k) === "eq." + r[k])));
+    if (name === "save_workout_set") {
+      const p = route.request().postDataJSON();
+      writes.push(p);
+      const row = Object.fromEntries(Object.entries(p).filter(([k]) => k !== "p_expected_revision").map(([k,v]) => [k.slice(2),v]));
+      row.revision = p.p_expected_revision + 1;
+      if (p.p_reps !== 14) rows.push(row);
+      if (p.p_reps >= 13) return route.fulfill({ status: 504, json: { message: "timeout" } });
+      return answer(row);
+    }
+    return answer([]);
+  });
+  const btn = name => page.getByRole("button", { name, exact: typeof name === "string" });
+  const enter = async () => {
+    await page.goto(base);
+    await btn("אימונים").click();
+    await btn(/המשך אימון ·/).click();
+  };
+  const fill = async reps => {
+    await page.getByRole("spinbutton", { name: /ק״ג/ }).fill("0");
+    await page.getByRole("spinbutton", { name: /חזרות/ }).fill(String(reps));
+  };
+  await enter();
+  await fill(13);
+  await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
+  await page.getByRole("timer").waitFor();
+  assert.equal(writes.length, 1);
+  assert.equal(rows.length, 1);
+  assert.match(await page.locator("body").innerText(), /האק סקוואט .*סט 1 נשמר/);
+  assert.equal(await page.getByText("לא נשמר").count(), 0);
+  assert.deepEqual(errors, []);
+  console.log("Workout session passed");
+} finally {
+  await browser?.close();
+  await server.close();
+}

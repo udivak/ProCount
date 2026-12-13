@@ -18,7 +18,7 @@ function SetRow({ item, position, target, previous, priorToday, saved, userId, s
     id: saved?.id || crypto.randomUUID(), load: saved?.load_kg ?? "", reps: saved?.reps ?? "",
     kind: saved?.kind || "work", note: saved?.note || "", baseRevision: saved?.revision || 0,
   });
-  const [status, setStatus] = useState(compatible ? "טיוטה מקומית" : saved ? "נשמר" : "לא נשמר");
+  const [status, setStatus] = useState(compatible ? "טיוטה מקומית" : saved ? "נשמר" : "טרם הוזן");
   const [error, setError] = useState("");
   const lock = useRef(false);
   const saving = status === "שומר…";
@@ -71,7 +71,7 @@ function SetRow({ item, position, target, previous, priorToday, saved, userId, s
         {saving ? "שומר…" : saved ? "עדכן סט" : "שמור סט"}
       </button>
     </div>
-    {!saving && <span style={{ ...muted, display: "block", marginTop: 6, color: status === "נשמר" ? "#8ff0ce" : status === "לא נשמר" ? "#fb8b91" : "#e6c56f" }}>{status}</span>}
+    {!saving && <span style={{ ...muted, display: "block", marginTop: 6, color: status === "נשמר" ? "#8ff0ce" : status === "טרם הוזן" ? muted.color : "#e6c56f" }}>{status}</span>}
     <details><summary>פרטי סט</summary>
       <label style={{ ...muted, flex: 1 }}>סוג סט<select style={input} value={draft.kind} onChange={(event) => change({ kind: event.target.value })}><option value="work">עבודה</option><option value="warmup">חימום</option></select></label>
     <label style={{ ...muted, display: "block", marginTop: 8 }}>הערה לסט<input style={input} value={draft.note} onChange={(event) => change({ note: event.target.value })} /></label>
@@ -163,7 +163,9 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     finally { setPendingSets((count) => count - 1); }
   };
   const setSaved = (row, edited) => {
-    setNotice({ text: edited ? "הסט עודכן" : "הסט נשמר" });
+    const duplicate = exercises.filter(e => e.exercise_name === item.exercise_name).length > 1;
+    const label = item.exercise_name + (duplicate ? " · תרגיל " + (item.position + 1) : "");
+    setNotice({ text: `${label} · סט ${row.position + 1} ${edited ? "עודכן" : "נשמר"}` });
     if (!edited && session.status === "in_progress") startRest(item.rest_seconds);
     const updatedSets = [...sets.filter(set => set.id !== row.id), row];
     select(workoutFocus(exercises, updatedSets, drafts()));

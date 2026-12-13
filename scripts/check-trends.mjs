@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { createServer } from "vite";
+import { api, server, html } from "./fixtures/app-server.mjs";
 import { food, nutrition, otherUserId, rowExercise, sessions, userId, uuid, workout, workSet, workSets } from "./fixtures/trends.mjs";
 
 const require = createRequire(import.meta.url);
@@ -25,38 +25,6 @@ function filterRows(rows, params) {
   return rows.slice(Number(params.get("offset") || 0), params.has("limit") ? Number(params.get("offset") || 0) + Number(params.get("limit")) : undefined);
 }
 
-const api = "http://127.0.0.1:54321";
-const fixtureEntry = "virtual:trends-fixture";
-const server = await createServer({
-  plugins: [{
-    name: "trends-fixture",
-    resolveId(id) { if (id === fixtureEntry) return "\0" + id; },
-    load(id) {
-      if (id !== "\0" + fixtureEntry) return;
-      return `
-        import React from "react";
-        import { createRoot } from "react-dom/client";
-        import App from "/src/App.jsx";
-        import "/src/index.css";
-        const root = createRoot(document.getElementById("root"));
-        window.fixtureUser = user => root.render(React.createElement(App, {
-          key: user, session: { user: { id: user, email: "fixture@example.test" } },
-        }));
-        window.fixtureUser(new URLSearchParams(location.search).get("user") || ${JSON.stringify(userId)});
-      `;
-    },
-  }],
-  envFile: false,
-  define: {
-    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(api),
-    "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify("synthetic-key"),
-  },
-  optimizeDeps: { include: ["react", "react-dom/client"] },
-  server: { host: "127.0.0.1", port: 0, hmr: false },
-});
-const html = `<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div>
-<script type="module" src="/@id/__x00__virtual:trends-fixture"></script></html>`;
 let browser;
 try {
   await server.listen();
