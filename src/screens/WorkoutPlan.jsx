@@ -102,9 +102,10 @@ export default function WorkoutPlan({ data, busy, templates, selected, items, se
     {selected ? <section aria-label="התרגילים בתכנית" style={stack}>
       <div style={{ ...controls, alignItems: "center", justifyContent: "space-between" }}>
         <h3 style={{ margin: 0 }}>סדר התרגילים</h3>
-        <button data-workout-focus="plan-group" style={quiet} aria-pressed={grouped}
-          onClick={() => onSettings({ ...settings, grouped: !grouped, groupName: groups.find((group) => group.items.some((item) => item.id === itemId))?.name })}>קיבוץ לפי שריר</button>
+        <button data-workout-focus="plan-group" style={quiet} aria-describedby="plan-order"
+          onClick={() => onSettings({ ...settings, grouped: !grouped, groupName: groups.find((group) => group.items.some((item) => item.id === itemId))?.name })}>{grouped ? "הצג לפי סדר התכנית" : "קבץ לפי שריר"}</button>
       </div>
+      <div role="status" id="plan-order" style={muted}>{grouped ? "התצוגה מקובצת לפי שריר" : "התצוגה לפי סדר התכנית"}</div>
       {!items.length && <div style={muted}>אין תרגילים בתכנית הזאת.</div>}
       {grouped ? groups.map((group, index) => {
         const open = groupName === group.name;

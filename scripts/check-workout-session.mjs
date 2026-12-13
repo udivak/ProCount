@@ -42,6 +42,9 @@ try {
       return route.fulfill({ status: 504, json: {} });
     }
     if (name === "workout_sessions") return answer([session]);
+    if (name === "training_exercises") return answer(items.map(i => ({ ...i, id: i.exercise_id, name: i.exercise_name })));
+    if (name === "workout_templates") return answer([{ id: uuid(5), name: "C", kind: "strength" }]);
+    if (name === "workout_template_exercises") return answer(items.map(i => ({ ...i, template_id: uuid(5) })));
     if (name === "workout_session_exercises") return answer(items);
     if (name === "workout_sets") return answer(rows.filter(r => ["id","session_exercise_id","position"].every(k =>
       !url.searchParams.has(k) || url.searchParams.get(k) === "eq." + r[k])));
@@ -68,6 +71,20 @@ try {
     await page.getByRole("spinbutton", { name: /ק״ג/ }).fill("0");
     await page.getByRole("spinbutton", { name: /חזרות/ }).fill(String(reps));
   };
+  await page.goto(base);
+  await btn("אימונים").click();
+  const group = page.locator('[data-workout-focus="plan-group"]');
+  const planItems = page.locator('[data-workout-focus^="plan-exercise-"]');
+  await planItems.first().click();
+  const order = await planItems.allTextContents();
+  for (const action of ["click", "press", "tap", "press"]) {
+    if (action === "press") await group.press("Enter");
+    else await group[action]();
+    assert.equal(await group.innerText(), action === "press" ? "קבץ לפי שריר" : "הצג לפי סדר התכנית");
+    assert.equal(await group.evaluate(b => b === document.activeElement), true);
+    assert.equal(await planItems.first().getAttribute("aria-expanded"), "true");
+  }
+  assert.deepEqual(await planItems.allTextContents(), order);
   const list = page.locator("#active-workout-exercises button");
   await enter();
   await list.first().waitFor();
@@ -77,7 +94,7 @@ try {
     await page.getByText("אפשרויות אימון").click();
     await btn("+ הוסף תרגיל").click();
     await page.getByRole("dialog").getByRole("button", { name: new RegExp("עבור לתרגיל .*" + items[i].exercise_name) }).click();
-    await page.getByText(items[i].exercise_name, { exact: true }).waitFor();
+    await page.getByRole("strong").filter({ hasText: items[i].exercise_name }).waitFor();
     await btn("חזרה לרשימת התרגילים").click();
     await page.getByText("אפשרויות אימון").click();
     assert.equal(await list.count(), 9);
