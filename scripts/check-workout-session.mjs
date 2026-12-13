@@ -125,9 +125,19 @@ try {
   assert.equal(await page.getByText(/ערכי הסטים הועתקו/).isVisible(), false);
   await page.getByText("פרטי ייבוא").click();
   assert.equal(await page.getByText(/ערכי הסטים הועתקו/).isVisible(), true);
+  await page.setViewportSize({ width: 375, height: 667 });
   await fill(13);
+  await btn("שמור סט").scrollIntoViewIfNeeded();
   await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
   await page.getByRole("timer").waitFor();
+  const overlaps = await page.evaluate(() => {
+    const notice = [...document.querySelectorAll('[role="status"]')].find(n => n.innerText.includes("סט 1 נשמר")).getBoundingClientRect();
+    return [...document.querySelectorAll("button")].filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.width && r.bottom > notice.top && r.top < notice.bottom && r.left < notice.right && r.right > notice.left;
+    }).map(b => b.innerText);
+  });
+  assert.deepEqual(overlaps, []);
   assert.equal(writes.length, 1);
   assert.equal(rows.length, 1);
   assert.match(await page.locator("body").innerText(), /פשיטות מרפקים בפולי עליון .*סט 1 נשמר/);
@@ -139,6 +149,19 @@ try {
   assert.equal(await page.getByRole("spinbutton").count(), 0);
   await list.nth(6).click();
   await btn(/סט 2 · טרם/).click();
+  for (const [width,height] of [[320,568],[375,667],[390,844],[667,320],[390,844]]) {
+    await page.setViewportSize({ width, height });
+    const metrics = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      return {
+        overflow: Math.max(...[document.documentElement, ...document.querySelectorAll(".app,.app-scroll,section,fieldset,[aria-current],input[type=number]")]
+          .filter(e => e.clientWidth).map(e => e.scrollWidth - e.clientWidth)),
+        gap: Math.abs(rect(".app").bottom - rect(".bottom-nav").bottom),
+      };
+    });
+    assert.ok(metrics.overflow <= 1 && metrics.gap <= 1, JSON.stringify({ width, height, metrics }));
+    assert.match(await page.getByRole("timer").innerText(), /1:00/);
+  }
   await btn("המשך עכשיו").click();
   await fill(14);
   await btn("שמור סט").click();

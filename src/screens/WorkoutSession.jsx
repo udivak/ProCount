@@ -137,6 +137,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   }, [focus.exerciseId, focus.view, scrollRef]);
   const select = next => {
     selection.current++;
+    setNotice(null);
     const location = sessionLocation(exercises.concat(next?.added || []), next ?
       { ...next, view: "exercise", top: listOpen ? scrollRef.current.scrollTop : focus.top } :
       { view: "list", anchor: focus.exerciseId, top: focus.top });
@@ -161,6 +162,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   const [addingExercise, setAddingExercise] = useState(false);
 
   const [notice, setNotice] = useState(null);
+  const noticeRef = useRef(null);
   const pendingSets = drafts().filter(d => d.attempt).length;
   useEffect(() => {
     let alive = true;
@@ -176,6 +178,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   }, [restUntil]);
   useEffect(() => {
     if (!notice) return;
+    noticeRef.current?.scrollIntoView({ block: "nearest" });
     const timeout = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timeout);
   }, [notice]);
@@ -195,10 +198,11 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
     if (selection.current !== generation) return;
     const duplicate = exercises.filter(e => exerciseName(e) === exerciseName(item)).length > 1;
     const label = exerciseName(item) + (duplicate ? " · תרגיל " + (item.position + 1) : "");
-    setNotice({ text: `${label} · סט ${row.position + 1} ${edited ? "עודכן" : "נשמר"}` });
+    const text = `${label} · סט ${row.position + 1} ${edited ? "עודכן" : "נשמר"}`;
 
     const updatedSets = [...sets.filter(set => set.id !== row.id), row];
     if (!edited) select({ exerciseId: item.id, position: nextTarget(item, updatedSets, row.position) });
+    setNotice({ text });
   };
   const exerciseAdded = (item) => {
     setAddingExercise(false);
@@ -261,6 +265,9 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
           {slot.row && <span style={{ display: "block" }}>{slot.row.reps} חזרות · {workoutLoadLabel(slot.row.load_kg, item.load_mode)}</span>}
         </button>)}
       </div>
+      <div ref={noticeRef} role="status" aria-atomic="true" style={{ color: "#9ef2d2", fontWeight: 800 }}>
+        {notice && <div style={{ marginTop: 10 }}>{notice.text}</div>}
+      </div>
       {session.status !== "cancelled" && position != null && item.status !== "skipped" && <SetRow key={`${item.id}-${position}-${saved?.revision || 0}`} item={item} position={position} target={item.target_sets[position]}
         priorToday={currentSets.filter(set => set.position < position).at(-1)} previous={(previous[item.id] || []).find(set => set.set_position === position)} saved={saved} data={data} stored={drafts().find(d => d.exerciseId === item.id && d.position === position)} onSave={saveSet} onSaved={setSaved} />}
       {session.status !== "cancelled" && <div style={{display:"flex", flexWrap:"wrap", gap:8, marginTop:10}}>
@@ -280,9 +287,5 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
       <button style={{ ...button, width: "100%", marginTop: 10 }} disabled={busy || pendingSets > 0} onClick={finish}>{complete ? "סיים אימון" : "סיים אימון חלקי"}</button>
     </div>}
     {error && <div role="alert" style={{ color: "#fb8b91" }}>{error}</div>}
-    <div role="status" aria-live="polite" aria-atomic="true"
-      style={{ position: "absolute", insetInline: 20, bottom: "calc(var(--bottom-nav-height) + 18px)", zIndex: 25, pointerEvents: "none" }}>
-      {notice && <div style={{ border: "1px solid #315747", borderRadius: 14, background: "#101918", color: "#9ef2d2", padding: "10px 14px", fontSize: 14, fontWeight: 800 }}>{notice.text}</div>}
-    </div>
   </div>;
 }
