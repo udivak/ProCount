@@ -194,7 +194,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
       {session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {data.writeLocal(timerKey, { started: Date.now(), until: 0 });}}>המשך עכשיו</button></div>}
     </div>
     {addingExercise && <AddWorkoutExercise sessionId={session.id} sessionExercises={exercises} catalog={data.exercises}
-      onAdd={data.addSessionExercise} onAdded={exerciseAdded} onClose={() => setAddingExercise(false)} />}
+      onChoose={exercise => { setAddingExercise(false); chooseExercise(exercise); }} onAdd={data.addSessionExercise} onAdded={exerciseAdded} onClose={() => setAddingExercise(false)} />}
     {!listOpen && <button style={quiet} onClick={() => select(null)}>חזרה לרשימת התרגילים</button>}
     {listOpen && <div id="active-workout-exercises" ref={listRef} tabIndex={-1}>
       {exercises.map((exercise,index) => {

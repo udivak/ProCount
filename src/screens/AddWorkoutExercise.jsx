@@ -13,7 +13,7 @@ const errors = {
   exercise_conflict: "הבקשה התנגשה עם שינוי אחר. סגור את החלון ופתח את האימון מחדש.",
 };
 
-export default function AddWorkoutExercise({ sessionId, sessionExercises, catalog, onAdd, onAdded, onClose }) {
+export default function AddWorkoutExercise({ sessionId, sessionExercises, onChoose, catalog, onAdd, onAdded, onClose }) {
   const taken = new Set(sessionExercises.map((item) => item.exercise_id));
   const available = catalog.filter((exercise) => !exercise.archived_at && !taken.has(exercise.id));
   const [mode, setMode] = useState(() => available.length ? "existing" : "new");
@@ -74,6 +74,13 @@ export default function AddWorkoutExercise({ sessionId, sessionExercises, catalo
   return <dialog ref={dialog} aria-labelledby="add-workout-exercise-title" style={dialogStyle}
     onCancel={(event) => { event.preventDefault(); close(); }}>
     <h2 id="add-workout-exercise-title" style={{ marginTop: 0 }}>הוסף תרגיל לאימון</h2>
+    {sessionExercises.length > 0 && <details open={!available.length} style={{ marginBottom: 14 }}>
+      <summary>כבר באימון ({sessionExercises.length})</summary>
+      {sessionExercises.map((item, i) => <button key={item.id} type="button" disabled={saving || uncertain}
+        style={{ ...quiet, width: "100%", marginTop: 6, overflowWrap: "anywhere" }} onClick={() => onChoose(item)}>
+        עבור לתרגיל {i + 1} · {item.exercise_name}{item.status === "skipped" && " · דולג, ניתן לבטל דילוג"}
+      </button>)}
+    </details>}
     <form onSubmit={submit}>
       <fieldset disabled={saving || uncertain} style={{ margin: 0, padding: 0, border: 0, minWidth: 0 }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>

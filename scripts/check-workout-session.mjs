@@ -45,6 +45,7 @@ try {
     if (name === "workout_session_exercises") return answer(items);
     if (name === "workout_sets") return answer(rows.filter(r => ["id","session_exercise_id","position"].every(k =>
       !url.searchParams.has(k) || url.searchParams.get(k) === "eq." + r[k])));
+    if (name === "add_workout_session_exercise") errors.push("duplicate add");
     if (name === "save_workout_set") {
       const p = route.request().postDataJSON();
       writes.push(p);
@@ -72,6 +73,15 @@ try {
   await list.first().waitFor();
   assert.equal(await list.count(), 9);
   assert.equal(await page.locator("fieldset").count(), 0);
+  for (const i of [6,7]) {
+    await page.getByText("אפשרויות אימון").click();
+    await btn("+ הוסף תרגיל").click();
+    await page.getByRole("dialog").getByRole("button", { name: new RegExp("עבור לתרגיל .*" + items[i].exercise_name) }).click();
+    await page.getByText(items[i].exercise_name, { exact: true }).waitFor();
+    await btn("חזרה לרשימת התרגילים").click();
+    await page.getByText("אפשרויות אימון").click();
+    assert.equal(await list.count(), 9);
+  }
   await list.nth(1).click();
   await fill(8);
   await btn("חזרה לרשימת התרגילים").click();
