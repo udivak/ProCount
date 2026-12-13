@@ -13,7 +13,8 @@ const items = Array.from({ length: 9 }, (_, position) => ({
   target_sets: Array(3).fill({ reps_min: 10, reps_max: 10, load_kg: 40 }),
 }));
 const rows = [], writes = [], errors = [];
-let browser;
+let browser, releaseSave;
+let failReadback = false;
 try {
   await server.listen();
   const base = "http://127.0.0.1:" + server.httpServer.address().port;
@@ -59,6 +60,7 @@ try {
     if (name === "workout_session_exercises") return answer(items);
     if (name === "workout_sets" && url.searchParams.get("select")?.startsWith("session_exercise_id,"))
       return answer(rows.map(row => ({ ...row, workout_session_exercises: { session_id: session.id } })));
+    if (name === "workout_sets" && failReadback) return route.fulfill({ status: 403, json: { message: "offline" } });
     if (name === "workout_sets") return answer(rows.filter(r => ["id","session_exercise_id","position"].every(k =>
       !url.searchParams.has(k) || url.searchParams.get(k) === "eq." + r[k])));
     if (name === "add_workout_session_exercise") errors.push("duplicate add");
@@ -68,7 +70,12 @@ try {
       const row = Object.fromEntries(Object.entries(p).filter(([k]) => k !== "p_expected_revision").map(([k,v]) => [k.slice(2),v]));
       row.revision = p.p_expected_revision + 1;
       const timeout = p.p_reps === 14 && writes.length === 2;
+      if (p.p_reps === 16) await new Promise(resolve => { releaseSave = resolve; });
       if (!timeout) rows.push(row);
+      if (p.p_reps === 15) {
+        failReadback = true;
+        return answer({ ...row, reps: 3 });
+      }
       if (timeout || p.p_reps === 13) return route.fulfill({ status: 504, json: { message: "timeout" } });
       return answer(row);
     }
@@ -201,6 +208,31 @@ try {
   await btn("בטל דילוג").click();
   await btn("דלג על התרגיל").waitFor();
   assert.equal(items[6].revision, 4);
+  await btn("חזרה לרשימת התרגילים").click();
+  await list.nth(3).click();
+  await page.clock.setFixedTime(new Date("2026-12-13T12:01:00+02:00"));
+  await fill(15);
+  await btn("שמור סט").click();
+  await btn("בדוק שוב").waitFor();
+  assert.equal(await page.getByRole("timer").count(), 0);
+  failReadback = false;
+  await page.clock.setFixedTime(new Date("2026-12-13T12:01:15+02:00"));
+  await enter();
+  await btn(/סט 1 · נשמר/).waitFor();
+  assert.match(await page.getByRole("timer").innerText(), /0:45/);
+  assert.equal(writes.length, 4);
+  await btn(/סט 2 · טרם/).click();
+  await fill(16);
+  await btn("שמור סט").click();
+  await btn("שומר…").waitFor();
+  assert.equal(await btn("דלג על התרגיל").isEnabled(), false);
+  await btn("חזרה לרשימת התרגילים").click();
+  await list.nth(7).click();
+  await fill(12);
+  releaseSave();
+  await page.getByText(/אימון פתוח · 5\/27/).waitFor();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "12");
+  await page.getByRole("strong").filter({ hasText: items[7].exercise_name }).waitFor();
   await page.getByText("אפשרויות אימון").click();
   await btn("סיים אימון חלקי").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "סיים אימון חלקי" }).click();

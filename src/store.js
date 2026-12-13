@@ -550,6 +550,19 @@ export function useWorkouts(session, enabled, today) {
   };
   const blocked = id => sessionDrafts(id).some(d => d.attempt);
 
+  const confirmAttempt = (key, draft, open) => {
+    const { token, revision, rest, started } = draft.attempt;
+    if (readLocal(key)?.attempt?.token !== token) return false;
+    writeLocal(key, null);
+    if (open && !revision && rest) {
+      const timerKey = `workout-timer:${session.user.id}:${draft.sessionId}`;
+      const timer = readLocal(timerKey);
+      if (!timer || typeof timer === "number" || timer.started < started)
+        writeLocal(timerKey, { started, until: started + rest * 1000, token });
+    }
+    return true;
+  };
+
   const loadSession = async (id) => {
     const version = mutation.current;
     const request = ++detailRequest.current;
@@ -572,10 +585,15 @@ export function useWorkouts(session, enabled, today) {
     const { workout_walk_details: walk, ...sessionRow } = sessionResult.data;
     if (sessionRow.kind === "walking" && !walk) return { error: new Error("missing_walk_details") };
     const next = { session: sessionRow, exercises, sets, swim: swimResult.data, walk };
-    if (request === detailRequest.current && version !== mutation.current) return loadSession(id);
-    if (request === detailRequest.current) {
-      setDetail((old) => old?.session.id === id && old.session.revision > next.session.revision ? old : next);
+    if (request !== detailRequest.current) return { error: new Error("stale") };
+    if (version !== mutation.current) return loadSession(id);
+    for (const draft of sessionDrafts(id)) {
+      if (!draft.attempt || locks.current.has(draft.key)) continue;
+      const { values, revision } = draft.attempt;
+      const row = sets.find(r => r.session_exercise_id === draft.exerciseId && r.position === draft.position);
+      if (confirmsWorkoutSet(row, values, revision)) confirmAttempt(draft.key, draft, sessionRow.status === "in_progress");
     }
+    setDetail((old) => old?.session.id === id && old.session.revision > next.session.revision ? old : next);
     return { data: next, error: null };
   };
 
@@ -592,7 +610,7 @@ export function useWorkouts(session, enabled, today) {
   };
 
   const saveSet = async (key, draft, checkOnly = false) => {
-    const { values, revision, started, rest, token } = draft.attempt;
+    const { values, revision, token } = draft.attempt;
     if (locks.current.has(key)) return { error: "busy" };
     locks.current.add(key);
     writeLocal(key, { ...draft, phase: "unknown" });
@@ -636,14 +654,8 @@ export function useWorkouts(session, enabled, today) {
       writeLocal(key, { ...draft, phase, attempt: unresolved ? draft.attempt : null });
       return { error: phase };
     }
-    writeLocal(key, null);
+    if (!confirmAttempt(key, draft, detail.session.status === "in_progress")) return { error: "superseded" };
     mutation.current++;
-    if (!revision && rest) {
-      const timerKey = `workout-timer:${session.user.id}:${draft.sessionId}`;
-      const timer = readLocal(timerKey);
-      if (!timer || typeof timer === "number" || timer.started < started)
-        writeLocal(timerKey, { started, until: started + rest * 1000, token });
-    }
     setDetail((old) => {
       if (!old?.exercises.some((item) => item.id === row.session_exercise_id) ||
         old.sets.some((set) => set.id === row.id && set.revision > row.revision)) return old;
