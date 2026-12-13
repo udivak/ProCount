@@ -1,5 +1,5 @@
 import { headerDate, workoutDateLabel } from "../lib/date.js";
-import { historyPerformance, workoutPerformance } from "../lib/workout-reading.js";
+import { exerciseName, historyPerformance, workoutPerformance } from "../lib/workout-reading.js";
 import { targetReps, workoutLoadLabel } from "../lib/workout.js";
 import { swimLabel, swimPace, SWIM_STROKES } from "../lib/swimming.js";
 import { walkTitle, walkMetrics } from "../lib/walking.js";
@@ -75,7 +75,7 @@ export function StrengthDetails({ detail, expanded, onExpand, onBack, backLabel,
       return <div key={exercise.id} style={{ ...card, padding: 0 }}>
         <button data-workout-focus={`exercise-${exercise.id}`} aria-expanded={open} aria-controls={panelId} style={{ ...rowButton, border: 0, borderRadius: 18, minHeight: 58, padding: "10px 16px" }}
           onClick={() => onExpand(open ? null : exercise.id)}>
-          <span>{exercise.exercise_name}{exercise.status === "skipped" && <span style={muted}> · דולג</span>}
+          <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{exerciseName(exercise)}{exercise.status === "skipped" && <span style={muted}> · דולג</span>}
             <span style={{ ...controls, ...muted, rowGap: 2, marginTop: 4 }}>
               {recorded.length ? recorded.map((set, index) => <span key={set.id}>
                 {index > 0 && <span aria-hidden="true">· </span>}{set.kind === "warmup" && "חימום: "}{workoutPerformance(set.reps, set.load_kg, exercise, index > 0)}
@@ -86,7 +86,7 @@ export function StrengthDetails({ detail, expanded, onExpand, onBack, backLabel,
         </button>
         <div id={panelId} hidden={!open} style={{ padding: "0 16px 12px" }}>
           {recorded.length ? <>
-            <table aria-label={`סטים שבוצעו בתרגיל ${exercise.exercise_name}`} style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 14 }}>
+            <table aria-label={`סטים שבוצעו בתרגיל ${exerciseName(exercise)}`} style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 14 }}>
               <thead><tr>
                 <th scope="col" style={{ ...setCell, ...muted }}>סט</th>
                 <th scope="col" style={{ ...setCell, ...muted }}>ק״ג{exercise.load_mode === "assisted" && " סיוע"}{exercise.weight_basis === "per_hand" && " ליד"}</th>

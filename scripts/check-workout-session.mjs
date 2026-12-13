@@ -1,0 +1,310 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { api, server, html } from "./fixtures/app-server.mjs";
+import { userId, uuid } from "./fixtures/trends.mjs";
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
+const session = { id: uuid(500), user_id: userId, revision: 1, status: "in_progress", kind: "strength", template_name: "אימון C", performed_on: "2026-12-13" };
+const items = Array.from({ length: 9 }, (_, position) => ({
+  id: uuid(600 + position), session_id: session.id, exercise_id: uuid(700 + position), position, revision: 1,
+  exercise_name: ["האק סקוואט (hack squat)",,,,,,"פשיטות מרפקים בפולי עליון","כפיפות מרפקים בשיפוע חיובי כנגד משקולות יד"][position] || "תרגיל מספר " + (position + 1),
+  notes: position === 6 ? "ערכי הסטים הועתקו מהאפליקציה הקודמת כפי שהוצגו; המאמן לא הגדיר שם יעד. המשקל הועתק ללא המרה." : "הערה אישית",
+  muscle_group: position === 6 ? "יד אחורית" : "רגליים", status: "pending", rest_seconds: 60, load_mode: "external",
+  target_sets: Array(3).fill({ reps_min: 10, reps_max: 10, load_kg: 40 }),
+}));
+const rows = [], writes = [], errors = [];
+let browser, releaseSave;
+let failReadback = false;
+try {
+  await server.listen();
+  const base = "http://127.0.0.1:" + server.httpServer.address().port;
+  browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
+  page.setDefaultTimeout(3000);
+  page.on("pageerror", e => errors.push(e.message));
+  await page.clock.setFixedTime(new Date("2026-12-13T12:00:00+02:00"));
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin === base) return url.pathname === "/" ?
+      route.fulfill({ contentType: "text/html", body: await server.transformIndexHtml("/", html) }) : route.continue();
+    if (url.origin !== api) return route.abort();
+    const answer = json => route.fulfill({ json });
+    const name = url.pathname.split("/").at(-1);
+    if (name === "rename_workout_exercise") {
+      const p = route.request().postDataJSON();
+      const item = items.find(i => i.id === p.p_item_id);
+      assert.equal(p.p_item_revision, item.revision);
+      assert.equal(p.p_session_revision, session.revision);
+      item.revision++;
+      session.revision++;
+      item.display_name_override = p.p_name;
+      return route.fulfill({ status: 504, json: {} });
+    }
+    if (name === "set_workout_exercise_status") {
+      const p = route.request().postDataJSON();
+      const item = items.find(i => i.id === p.p_id);
+      assert.equal(p.p_expected_revision, item.revision);
+      item.status = p.p_status;
+      item.revision++;
+      return route.fulfill({ status: 504, json: {} });
+    }
+    if (name === "workout_sessions" && route.request().method() === "PATCH") {
+      assert.equal(url.searchParams.get("revision"), "eq." + session.revision);
+      Object.assign(session, route.request().postDataJSON());
+      return route.fulfill({ status: 504, json: {} });
+    }
+    if (name === "workout_sessions") return answer([session]);
+    if (name === "training_exercises") return answer(items.map(i => ({ ...i, id: i.exercise_id, name: i.exercise_name })));
+    if (name === "workout_templates") return answer([{ id: uuid(5), name: "C", kind: "strength" }]);
+    if (name === "workout_template_exercises") return answer(items.map(i => ({ ...i, template_id: uuid(5) })));
+    if (name === "workout_session_exercises") return answer(items);
+    if (name === "workout_sets" && url.searchParams.get("select")?.startsWith("session_exercise_id,"))
+      return answer(rows.map(row => ({ ...row, workout_session_exercises: { session_id: session.id } })));
+    if (name === "workout_sets" && failReadback) return route.fulfill({ status: 403, json: { message: "offline" } });
+    if (name === "workout_sets") return answer(rows.filter(r => ["id","session_exercise_id","position"].every(k =>
+      !url.searchParams.has(k) || url.searchParams.get(k) === "eq." + r[k])));
+    if (name === "add_workout_session_exercise") errors.push("duplicate add");
+    if (name === "save_workout_set") {
+      const p = route.request().postDataJSON();
+      writes.push(p);
+      const row = Object.fromEntries(Object.entries(p).filter(([k]) => k !== "p_expected_revision").map(([k,v]) => [k.slice(2),v]));
+      row.revision = p.p_expected_revision + 1;
+      const timeout = p.p_reps === 14 && writes.length === 2;
+      if (p.p_reps === 19) return route.fulfill({ status: 400, json: { message: "invalid_set", code: "P0001" } });
+      if (p.p_reps === 16) await new Promise(resolve => { releaseSave = resolve; });
+      if (p.p_expected_revision) {
+        const index = rows.findIndex(s => s.id === row.id);
+        assert.equal(rows[index].revision, p.p_expected_revision);
+        rows[index] = row;
+      } else if (!timeout) rows.push(row);
+      if (p.p_reps === 17) {
+        rows[rows.length - 1] = { ...row, revision: 2, reps: 18 };
+        await new Promise(resolve => { releaseSave = resolve; });
+      }
+      if (p.p_reps === 15) {
+        failReadback = true;
+        return answer({ ...row, reps: 3 });
+      }
+      if (timeout || p.p_reps === 13) return route.fulfill({ status: 504, json: { message: "timeout" } });
+      return answer(row);
+    }
+    return answer([]);
+  });
+  const btn = name => page.getByRole("button", { name, exact: typeof name === "string" });
+  const enter = async () => {
+    await page.goto(base);
+    await btn("אימונים").click();
+    await btn(/המשך אימון ·/).click();
+  };
+  const fill = async reps => {
+    await page.getByRole("spinbutton", { name: /ק״ג/ }).fill("0");
+    await page.getByRole("spinbutton", { name: /חזרות/ }).fill(String(reps));
+  };
+  await page.goto(base);
+  await btn("אימונים").click();
+  const group = page.locator('[data-workout-focus="plan-group"]');
+  const planItems = page.locator('[data-workout-focus^="plan-exercise-"]');
+  await planItems.first().click();
+  const order = await planItems.allTextContents();
+  for (const action of ["click", "press", "tap", "press"]) {
+    if (action === "press") await group.press("Enter");
+    else await group[action]();
+    assert.equal(await group.innerText(), action === "press" ? "קבץ לפי שריר" : "הצג לפי סדר התכנית");
+    assert.equal(await group.evaluate(b => b === document.activeElement), true);
+    assert.equal(await planItems.first().getAttribute("aria-expanded"), "true");
+  }
+  assert.deepEqual(await planItems.allTextContents(), order);
+  const list = page.locator("#active-workout-exercises button");
+  await enter();
+  await list.first().waitFor();
+  assert.equal(await list.count(), 9);
+  assert.equal(await page.locator("fieldset").count(), 0);
+  for (const i of [6,7]) {
+    await page.getByText("אפשרויות אימון").click();
+    await btn("+ הוסף תרגיל").click();
+    await page.getByRole("dialog").getByRole("button", { name: new RegExp("עבור לתרגיל .*" + items[i].exercise_name) }).click();
+    await page.getByRole("strong").filter({ hasText: items[i].exercise_name }).waitFor();
+    await btn("חזרה לרשימת התרגילים").click();
+    await page.getByText("אפשרויות אימון").click();
+    assert.equal(await list.count(), 9);
+  }
+  await list.nth(1).click();
+  await fill(8);
+  await btn("חזרה לרשימת התרגילים").click();
+  await list.nth(6).click();
+  await page.locator("legend").waitFor();
+  assert.equal(await page.locator("[aria-label^='בחירת סט'] button").count(), 3);
+  await btn(/סט 3 · טרם/).click();
+  await fill(6);
+  await btn(/סט 1 · טרם/).click();
+  await page.getByText(/משכו את ידית הפולי/).waitFor();
+  assert.equal(await page.getByText(/ערכי הסטים הועתקו/).isVisible(), false);
+  await page.getByText("פרטי ייבוא").click();
+  assert.equal(await page.getByText(/ערכי הסטים הועתקו/).isVisible(), true);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await fill(13);
+  await btn("שמור סט").scrollIntoViewIfNeeded();
+  await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
+  await page.getByRole("timer").waitFor();
+  const overlaps = await page.evaluate(() => {
+    const notice = [...document.querySelectorAll('[role="status"]')].find(n => n.innerText.includes("סט 1 נשמר")).getBoundingClientRect();
+    return [...document.querySelectorAll("button")].filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.width && r.bottom > notice.top && r.top < notice.bottom && r.left < notice.right && r.right > notice.left;
+    }).map(b => b.innerText);
+  });
+  assert.deepEqual(overlaps, []);
+  assert.equal(writes.length, 1);
+  assert.equal(rows.length, 1);
+  assert.match(await page.locator("body").innerText(), /פשיטות מרפקים בפולי עליון .*סט 1 נשמר/);
+  assert.equal(await page.getByText("לא נשמר").count(), 0);
+  assert.equal(rows[0].session_exercise_id, items[6].id);
+  assert.match(await page.locator("legend").innerText(), /סט 2/);
+  await btn("חזרה לרשימת התרגילים").click();
+  assert.equal(await list.nth(6).evaluate(el => document.activeElement === el), true);
+  assert.equal(await page.getByRole("spinbutton").count(), 0);
+  const savedTop = await page.locator(".app-scroll").evaluate(e => e.scrollTop);
+  await enter();
+  await list.nth(6).waitFor();
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  assert.equal(await list.nth(6).evaluate(el => document.activeElement === el), true);
+  assert.ok(Math.abs(await page.locator(".app-scroll").evaluate(e => e.scrollTop) - savedTop) <= 2);
+  await list.nth(6).click();
+  await btn(/סט 2 · טרם/).click();
+  for (const [width,height] of [[320,568],[375,667],[390,844],[667,320],[390,844]]) {
+    await page.setViewportSize({ width, height });
+    const metrics = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      return {
+        overflow: Math.max(...[document.documentElement, ...document.querySelectorAll(".app,.app-scroll,section,fieldset,[aria-current],input[type=number]")]
+          .filter(e => e.clientWidth).map(e => e.scrollWidth - e.clientWidth)),
+        gap: Math.abs(rect(".app").bottom - rect(".bottom-nav").bottom),
+      };
+    });
+    assert.ok(metrics.overflow <= 1 && metrics.gap <= 1, JSON.stringify({ width, height, metrics }));
+    assert.match(await page.getByRole("timer").innerText(), /1:00/);
+  }
+  await btn("המשך עכשיו").click();
+  await fill(14);
+  await btn("שמור סט").click();
+  await page.getByText(/סט 2 עדיין לא אומת/).waitFor();
+  await enter();
+  await btn("בדוק שוב").click();
+  assert.equal(writes.length, 2);
+  await btn("נסה שוב").click();
+  await page.getByText(/סט 2 נשמר/).waitFor();
+  assert.deepEqual(writes[1], writes[2]);
+  assert.equal(rows.length, 2);
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "6");
+  await btn("+ הוסף סט").click();
+  await btn("+ הוסף סט").click();
+  assert.equal(await page.locator("[aria-label^='בחירת סט'] button").count(), 4);
+  await btn(/סט 3 · טיוטה/).click();
+  await fill(11);
+  rows.push({ ...rows[1], id: uuid(888), position: 2, reps: 9 });
+  await enter();
+  await page.getByText(/השתנה מאז/).waitFor();
+  await btn("החל טיוטה לעריכה").click();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "11");
+  assert.equal(writes.length, 3);
+  await btn("ערוך שם באימון הזה").click();
+  await page.getByLabel("שם באימון הזה", { exact: true }).fill("  כינוי אישי  ");
+  await btn("שמור שם").click();
+  await page.getByRole("strong").filter({ hasText: "כינוי אישי" }).waitFor();
+  await enter();
+  await page.getByRole("strong").filter({ hasText: "כינוי אישי" }).waitFor();
+  await page.getByText(/משכו את ידית הפולי/).waitFor();
+  assert.equal(items[6].display_name_override, "כינוי אישי");
+  assert.equal(items[6].exercise_name, "פשיטות מרפקים בפולי עליון");
+  await btn("דלג על התרגיל").click();
+  await list.nth(6).waitFor();
+  assert.match(await list.nth(6).innerText(), /דולג/);
+  await list.nth(6).click();
+  await btn("בטל דילוג").click();
+  await btn("דלג על התרגיל").waitFor();
+  assert.equal(items[6].revision, 4);
+  await btn("חזרה לרשימת התרגילים").click();
+  await list.nth(3).click();
+  await page.clock.setFixedTime(new Date("2026-12-13T12:01:00+02:00"));
+  await fill(15);
+  await btn("שמור סט").click();
+  await btn("בדוק שוב").waitFor();
+  assert.equal(await page.getByRole("timer").count(), 0);
+  failReadback = false;
+  await page.clock.setFixedTime(new Date("2026-12-13T12:01:15+02:00"));
+  await enter();
+  await btn(/סט 1 · נשמר/).waitFor();
+  assert.match(await page.getByRole("timer").innerText(), /0:45/);
+  assert.equal(writes.length, 4);
+  await btn(/סט 2 · טרם/).click();
+  await fill(16);
+  await btn("שמור סט").click();
+  await btn("שומר…").waitFor();
+  assert.equal(await btn("דלג על התרגיל").isEnabled(), false);
+  await btn("חזרה לרשימת התרגילים").click();
+  await list.nth(7).click();
+  await fill(12);
+  releaseSave();
+  await page.getByText(/אימון פתוח · 5\/27/).waitFor();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "12");
+  await page.getByRole("strong").filter({ hasText: items[7].exercise_name }).waitFor();
+  await fill(17);
+  await btn("שמור סט").click();
+  await btn("שומר…").waitFor();
+  await btn("היום").click();
+  await btn("אימונים").click();
+  await btn(/המשך אימון ·/).click();
+  await btn("שומר…").waitFor();
+  releaseSave();
+  await page.getByText(/השתנה מאז/).waitFor();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "17");
+  await btn("טען מהשרת").click();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "18");
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith("workout-draft:")) throw new DOMException("Quota full", "QuotaExceededError");
+      return original.call(this, key, value);
+    };
+  });
+  await fill(19);
+  await page.getByText(/טיוטה זמנית בלבד/).waitFor();
+  await btn("עדכן סט").click();
+  await page.getByRole("alert").filter({ hasText: /סט 1 לא נשמר/ }).waitFor();
+  await btn("חזרה לרשימת התרגילים").click();
+  assert.match(await list.nth(7).innerText(), /טיוטה זמנית/);
+  await list.nth(7).click();
+  await btn(/סט 2 · טרם/).click();
+  await btn(/סט 1 · לא נשמר/).click();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "19");
+  await fill(20);
+  await btn("עדכן סט").click();
+  await page.getByText(/סט 1 עודכן/).waitFor();
+  assert.equal(rows.length, 6);
+  assert.equal(rows.at(-1).revision, 3);
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "20");
+  await page.getByText("אפשרויות אימון").click();
+  await btn("סיים אימון חלקי").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "סיים אימון חלקי" }).click();
+  await page.getByText("האימון נשמר", { exact: true }).first().waitFor();
+  assert.equal(session.status, "completed");
+  await page.locator(`[data-workout-focus="history-${session.id}"]`).click();
+  await btn(/כינוי אישי/).click();
+  await page.getByRole("table", { name: /כינוי אישי/ }).waitFor();
+  await page.getByText("פעולות", { exact: true }).click();
+  await btn("עריכת אימון").click();
+  await btn("חזרה לפרטי האימון").waitFor();
+  assert.equal(await btn("ערוך שם באימון הזה").count(), 0);
+  await btn("חזרה לפרטי האימון").click();
+  await btn(/כינוי אישי/).waitFor();
+  session.status = "cancelled";
+  await page.reload();
+  await btn("אימונים").click();
+  await page.getByRole("region", { name: "פרטי אימון כוח" }).waitFor();
+  assert.equal(await page.getByText("פעולות", { exact: true }).count(), 0);
+  assert.deepEqual(errors, []);
+  console.log("Workout session passed");
+} finally {
+  await browser?.close();
+  await server.close();
+}

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { parseSet, finishCounts, workoutFocus, targetSetProgress, targetReps, workoutLoadLabel } from "../lib/workout.js";
+import { exerciseName, validAlias } from "../lib/workout-reading.js";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { parseSet, finishCounts, workoutFocus, setSlots, nextTarget, sessionLocation, targetReps, workoutLoadLabel } from "../lib/workout.js";
 import { todayLocal } from "../lib/date.js";
 
+import { exerciseDescription, importNote } from "../lib/exercise-descriptions.js";
 import AddWorkoutExercise from "./AddWorkoutExercise.jsx";
 
 const card = { border: "1px solid #27302c", borderRadius: 18, background: "#111512", padding: 16 };
@@ -10,54 +12,81 @@ const button = { minHeight: 44, border: "1px solid #39e6b2", borderRadius: 12, b
 const quiet = { ...button, background: "#17231e", color: "#8ff0ce", borderColor: "#315747" };
 const muted = { color: "#8a9994", fontSize: 12 };
 
-function SetRow({ item, position, target, previous, priorToday, saved, userId, sessionId, onSave, onSaved }) {
-  const key = `workout-draft:${userId}:${sessionId}:${item.id}:${position}`;
-  const stored = (() => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } })();
-  const compatible = stored && stored.baseRevision === (saved?.revision || 0);
-  const [draft, setDraft] = useState(compatible ? stored : {
-    id: saved?.id || crypto.randomUUID(), load: saved?.load_kg ?? "", reps: saved?.reps ?? "",
-    kind: saved?.kind || "work", note: saved?.note || "", baseRevision: saved?.revision || 0,
-  });
-  const [status, setStatus] = useState(compatible ? "טיוטה מקומית" : saved ? "נשמר" : "לא נשמר");
-  const [error, setError] = useState("");
-  const lock = useRef(false);
-  const saving = status === "שומר…";
-  useEffect(() => { if (compatible) return; if (stored) localStorage.removeItem(key); }, [key]);
+function AliasEditor({ item, session, data, busy, run }) {
+  const [name, setName] = useState(null);
+  const [warning, setWarning] = useState("");
+  const trigger = useRef(null);
+  const close = () => {
+    setName(null);
+    setWarning("");
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  };
+  const save = async value => {
+    const result = await run(() => data.renameExercise(session, item, value), "השם עודכן באימון הזה");
+    if (result && !result.error) close();
+    else setWarning(result?.error?.message === "stale" ?
+      "האימון השתנה. בדוק את השם הנוכחי לפני שמירה חוזרת." : "עדכון השם לא אומת. נסה שוב.");
+  };
+  if (name === null) return <button ref={trigger} disabled={busy} style={quiet}
+    onClick={() => setName(exerciseName(item))}>ערוך שם באימון הזה</button>;
+  return <fieldset disabled={busy} style={{ ...card, minWidth: 0 }}>
+    <legend>שינוי באימון הזה בלבד</legend>
+    <div>שם מקורי · {item.exercise_name}</div>
+    <label>שם באימון הזה<input autoFocus style={input} value={name} onChange={e => setName(e.target.value)} /></label>
+    {!validAlias(name) && <div role="alert">יש להזין בין 1 ל־120 תווים בשורה אחת</div>}
+    {warning && <div role="alert">{warning} השם הנוכחי · {exerciseName(item)}</div>}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+      <button style={button} disabled={!validAlias(name) || name.trim() === exerciseName(item)}
+        onClick={() => save(name.trim() === item.exercise_name ? null : name.trim())}>שמור שם</button>
+      {item.display_name_override && <button style={quiet} onClick={() => save(null)}>חזור לשם המקורי</button>}
+      <button style={quiet} onClick={close}>ביטול</button>
+    </div>
+  </fieldset>;
+}
 
-  const change = (patch) => {
-    if (lock.current) return;
-    const next = { ...draft, ...patch, updated: Date.now() };
-    setDraft(next);
-    localStorage.setItem(key, JSON.stringify(next));
-    setStatus("טיוטה מקומית");
+function SetRow({ item, position, target, previous, priorToday, saved, data, stored, onSave, onSaved }) {
+  const { session } = data.detail;
+  const key = `workout-draft:${data.userId}:${session.id}:${item.id}:${position}`;
+  const [id] = useState(() => crypto.randomUUID());
+  const draft = stored || { id: saved?.id || id, load: saved?.load_kg ?? "", reps: saved?.reps ?? "",
+    kind: saved?.kind || "work", note: saved?.note || "", baseRevision: saved?.revision || 0 };
+  const [error, setError] = useState("");
+  const saving = draft.phase === "saving";
+  const unresolved = !!draft.attempt;
+  const conflict = !unresolved && (draft.phase === "conflict" || draft.baseRevision !== (saved?.revision || 0) ||
+    (saved && draft.id !== saved.id));
+  const status = !stored ? saved ? "נשמר" : "טרם הוזן" :
+    (saved ? "עריכה בטיוטה" : "טיוטה") + (draft.temporary ? " זמנית בלבד · תימחק ברענון" : " במכשיר");
+  const change = patch => {
+    data.writeLocal(key, { ...draft, ...patch, phase: null, updated: Date.now() });
     setError("");
   };
   const copy = set => change({ load: set.load_kg ?? "", reps: set.reps, kind: set.kind });
   const save = async () => {
-    if (lock.current) return;
     const parsed = parseSet(draft.load, draft.reps, item.load_mode);
     if (!parsed) { setError("הזן חזרות חיוביות ומשקל תקין."); return; }
-    lock.current = true;
-    setStatus("שומר…");
     setError("");
-    let result;
-    try {
-      result = await onSave({ id: draft.id, session_exercise_id: item.id, position,
-        kind: draft.kind, note: draft.note, ...parsed }, saved);
-    } catch (error) { result = { error }; }
-    lock.current = false;
-    if (result.error) {
-      setStatus("טיוטה מקומית");
-      setError("לא התקבל אישור שמירה. הערכים נשארו בטיוטה. נסה שוב.");
-      return;
-    }
-    localStorage.removeItem(key);
-    setStatus("נשמר");
-    onSaved(result.data, !!saved);
+    const attempt = draft.attempt || { token: crypto.randomUUID(), started: Date.now(), revision: draft.baseRevision,
+      rest: session.status === "in_progress" ? item.rest_seconds : 0,
+      values: { id: draft.id, session_exercise_id: item.id, position, kind: draft.kind, note: draft.note.trim(), ...parsed } };
+    const result = await onSave(key, { ...draft, sessionId: session.id, attempt }, draft.phase === "unknown");
+    if (!result.error) onSaved(result.data, !!attempt.revision);
   };
 
-  return <fieldset disabled={saving} style={{ border: "1px solid #27302c", borderRadius: 12, padding: 10, margin: "12px 0 0", minWidth: 0 }}>
-    <legend style={{ color: "#8ff0ce", fontWeight: 700 }}>סט {position + 1}</legend>
+  return <>
+    {conflict && <div role="alert">
+      סט {position + 1} השתנה מאז שפתחת אותו. בשרת: {saved ? `${saved.reps} חזרות · ${saved.load_kg ?? "משקל גוף"} · ${saved.kind === "work" ? "עבודה" : "חימום"} · ${saved.note || ""}` : "אין סט במיקום זה"}
+      <button style={quiet} onClick={() => data.writeLocal(key, null)}>טען מהשרת</button>
+      <button style={quiet} onClick={() => change({ id: saved?.id || crypto.randomUUID(), baseRevision: saved?.revision || 0 })}>החל טיוטה לעריכה</button>
+    </div>}
+    {!saving && unresolved && <div role="alert">סט {position + 1} עדיין לא אומת
+      <button style={quiet} onClick={save}>{draft.phase === "retry" ? "נסה שוב" : "בדוק שוב"}</button>
+    </div>}
+    {draft.phase === "failed" && <div role="alert">{exerciseName(item)} · סט {position + 1} לא נשמר</div>}
+  <fieldset disabled={unresolved || conflict} style={{ border: "1px solid #27302c", borderRadius: 12, padding: 10, margin: "12px 0 0", minWidth: 0 }}>
+    <legend style={{ color: "#8ff0ce", fontWeight: 700 }}>סט {position + 1}
+      {position >= Math.max(1, item.target_sets.length) ? " · נוסף" :
+        item.target_sets.length ? ` מתוך ${item.target_sets.length} מתוכננים` : " · ללא יעדים מתוכננים"}</legend>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
       <label style={muted}>ק״ג{item.load_mode === "assisted" ? " סיוע" : ""}{item.weight_basis === "per_hand" ? " לכל יד" : ""}<input aria-label={`ק״ג${item.load_mode === "assisted" ? " סיוע" : ""}${item.weight_basis === "per_hand" ? " לכל יד" : ""} שבוצעו בסט ${position + 1}`} dir="ltr" type="number" inputMode="decimal" min="0" step="any" placeholder={target?.load_kg == null ? "" : String(target.load_kg)} value={draft.load} onChange={(event) => change({ load: event.target.value })} style={input} /><span style={{ display: "block", marginTop: 4 }}>מתוכנן: <bdi>{target ? workoutLoadLabel(target.load_kg, item.load_mode) : "—"}</bdi></span></label>
       <label style={muted}>חזרות{item.reps_basis === "per_side" ? " לכל צד" : ""}<input aria-label={`חזרות${item.reps_basis === "per_side" ? " לכל צד" : ""} שבוצעו בסט ${position + 1}`} dir="ltr" type="number" inputMode="numeric" min="1" step="1" placeholder={targetReps(target)} value={draft.reps} onChange={(event) => change({ reps: event.target.value })} style={input} /><span style={{ display: "block", marginTop: 4 }}>מתוכנן: <bdi dir="ltr">{targetReps(target)}</bdi></span></label>
@@ -71,61 +100,81 @@ function SetRow({ item, position, target, previous, priorToday, saved, userId, s
         {saving ? "שומר…" : saved ? "עדכן סט" : "שמור סט"}
       </button>
     </div>
-    {!saving && <span style={{ ...muted, display: "block", marginTop: 6, color: status === "נשמר" ? "#8ff0ce" : status === "לא נשמר" ? "#fb8b91" : "#e6c56f" }}>{status}</span>}
+    {(!saving || draft.temporary) && <span style={{ ...muted, display: "block", marginTop: 6, color: status === "נשמר" ? "#8ff0ce" : status === "טרם הוזן" ? muted.color : "#e6c56f" }}>{status}</span>}
     <details><summary>פרטי סט</summary>
       <label style={{ ...muted, flex: 1 }}>סוג סט<select style={input} value={draft.kind} onChange={(event) => change({ kind: event.target.value })}><option value="work">עבודה</option><option value="warmup">חימום</option></select></label>
     <label style={{ ...muted, display: "block", marginTop: 8 }}>הערה לסט<input style={input} value={draft.note} onChange={(event) => change({ note: event.target.value })} /></label>
     </details>
     {error && <div role="alert" style={{ color: "#fb8b91", fontSize: 12, marginTop: 6 }}>{error}</div>}
-  </fieldset>;
+  </fieldset></>;
 }
 
-export default function WorkoutSession({ data, busy, run, onBack, onFinish, onConfirm, initialExerciseId, backLabel = "חזרה" }) {
+export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onFinish, onConfirm, initialExerciseId, backLabel = "חזרה" }) {
   const { session, exercises, sets } = data.detail;
   const [previous, setPrevious] = useState({});
-  const prefix = `workout-draft:${data.userId}:${session.id}:`;
   const locationKey = `workout-location:${data.userId}:${session.id}`;
-  const drafts = () => Object.keys(localStorage).filter(key => key.startsWith(prefix)).flatMap(key => {
-    const [exerciseId, position] = key.slice(prefix.length).split(":");
-    try { return [{ ...JSON.parse(localStorage.getItem(key)), exerciseId, position: Number(position) }]; }
-    catch { return []; }
-  });
+  const drafts = data.sessionDrafts(session.id);
   const [focus, setFocus] = useState(() => {
-    const initialExercise = exercises.find((exercise) => exercise.id === initialExerciseId);
-    if (initialExercise) {
-      const initialSet = sets.find((set) => set.session_exercise_id === initialExerciseId);
-      return { exerciseId: initialExercise.id, position: initialSet?.position ?? 0 };
-    }
-    let location;
-    try { location = JSON.parse(localStorage.getItem(locationKey)); } catch { /* use draft */ }
-    return workoutFocus(exercises, sets, [...drafts(), ...(location ? [location] : [])]);
+    if (initialExerciseId) return sessionLocation(exercises, { exerciseId: initialExerciseId,
+      position: sets.find(set => set.session_exercise_id === initialExerciseId)?.position ?? 0 });
+    return sessionLocation(exercises, data.readLocal(locationKey));
   });
-  const [listOpen, setListOpen] = useState(session.status === "completed" && !initialExerciseId && !focus);
-  const select = (next) => {
-    setFocus(next);
-    setListOpen(false);
-    if (!next) { localStorage.removeItem(locationKey); return; }
-    const saved = sets.find(set => set.session_exercise_id === next.exerciseId && set.position === next.position);
-    localStorage.setItem(locationKey, JSON.stringify({ ...next, baseRevision: saved?.revision || 0, updated: Date.now() }));
+  const listOpen = focus.view === "list";
+  const selection = useRef(0);
+  const listRef = useRef(null);
+  const heading = useRef(null);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const target = listOpen ? [...listRef.current.querySelectorAll("button")].find(b =>
+      b.dataset.workoutFocus === "active-" + focus.anchor) : heading.current;
+    scroller.scrollTop = listOpen ? focus.top : 0;
+    if (target || listOpen) {
+      const node = target || listRef.current;
+      node.focus({ preventScroll: true });
+      if (target) node.scrollIntoView({ block: "nearest" });
+    }
+    return () => { selection.current++; };
+  }, [focus.exerciseId, focus.view, scrollRef]);
+  useEffect(() => {
+    if (!listOpen || session.status !== "in_progress") return;
+    const scroller = scrollRef.current;
+    const remember = () => {
+      const active = document.activeElement?.dataset.workoutFocus;
+      const anchor = active?.startsWith("active-") ? active.slice(7) : undefined;
+      data.writeLocal(locationKey, { view: "list", anchor, top: scroller.scrollTop });
+    };
+    scroller.addEventListener("scroll", remember);
+    return () => scroller.removeEventListener("scroll", remember);
+  }, [listOpen, session.status, locationKey, scrollRef]);
+  const select = next => {
+    selection.current++;
+    setNotice(null);
+    const location = sessionLocation(next?.added ? [...exercises, next.added] : exercises, next ?
+      { ...next, view: "exercise", top: listOpen ? scrollRef.current.scrollTop : focus.top } :
+      { view: "list", anchor: focus.exerciseId, top: focus.top });
+    setFocus(location);
+    if (session.status === "in_progress") data.writeLocal(locationKey, location);
   };
-  const item = exercises.find(exercise => exercise.id === focus?.exerciseId);
+  const item = exercises.find(exercise => exercise.id === focus.exerciseId);
   const currentSets = sets.filter(set => set.session_exercise_id === item?.id);
   const position = focus?.position;
   const saved = currentSets.find(set => set.position === position);
+  const selector = item && setSlots(item, sets, drafts, position);
   const chooseExercise = exercise => {
-    const next = workoutFocus([exercise], sets, drafts());
-    select(next || { exerciseId: exercise.id, position: 0 });
+    const next = workoutFocus([exercise], sets, drafts);
+    select(next || { exerciseId: exercise.id, position: null });
   };
   const [date, setDate] = useState(session.performed_on);
-  const [restUntil, setRestUntil] = useState(() => Number(localStorage.getItem(`workout-timer:${data.userId}:${session.id}`)) || 0);
+  const timerKey = `workout-timer:${data.userId}:${session.id}`;
+  const timer = data.readLocal(timerKey);
+  const restUntil = typeof timer === "number" ? timer : timer?.until || 0;
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState("");
   const [addingExercise, setAddingExercise] = useState(false);
 
   const [notice, setNotice] = useState(null);
-  const [pendingSets, setPendingSets] = useState(0);
-  const timerKey = `workout-timer:${data.userId}:${session.id}`;
-
+  const noticeRef = useRef(null);
+  const pendingSets = drafts.filter(d => d.attempt).length;
   useEffect(() => {
     let alive = true;
     Promise.all(exercises.map(async (item) => [item.id, await data.loadPrevious(item.exercise_id, session.performed_on, session.id)]))
@@ -133,44 +182,42 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
     return () => { alive = false; };
   }, [session.id, session.performed_on, exercises]);
   useEffect(() => {
+    setNow(Date.now());
     if (restUntil <= Date.now()) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [restUntil]);
   useEffect(() => {
     if (!notice) return;
+    noticeRef.current?.scrollIntoView({ block: "nearest" });
     const timeout = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timeout);
   }, [notice]);
-  const startRest = (seconds) => {
-    if (!seconds) return;
-    const until = Date.now() + seconds * 1000;
-    localStorage.setItem(timerKey, String(until));
-    setRestUntil(until);
-    setNow(Date.now());
-  };
   const remaining = Math.max(0, Math.ceil((restUntil - now) / 1000));
   const progress = finishCounts(exercises, sets);
   const complete = progress.saved === progress.total && progress.skipped === 0;
-  const finish = () => complete ? onFinish(false) : onConfirm({
+  const finish = () => complete && !drafts.length ? onFinish(false) : onConfirm({
     title: "לסיים את האימון?", body: `${progress.saved} סטי יעד נשמרו, ${progress.remaining} נותרו ו־${progress.skipped} דולגו. טיוטות לא ייכללו בסיכום.`,
-    confirmLabel: "סיים אימון חלקי", cancelLabel: "המשך אימון", onConfirm: () => onFinish(true)
+    confirmLabel: complete ? "סיים אימון" : "סיים אימון חלקי", cancelLabel: "המשך אימון", onConfirm: () => onFinish(!complete)
   });
-  const saveSet = async (values, current) => {
+  const saveSet = (...args) => {
     setNotice(null);
-    setPendingSets((count) => count + 1);
-    try { return await data.saveSet(values, current); }
-    finally { setPendingSets((count) => count - 1); }
+    return data.saveSet(...args);
   };
+  const generation = selection.current;
   const setSaved = (row, edited) => {
-    setNotice({ text: edited ? "הסט עודכן" : "הסט נשמר" });
-    if (!edited && session.status === "in_progress") startRest(item.rest_seconds);
+    if (selection.current !== generation) return;
+    const duplicate = exercises.filter(e => exerciseName(e) === exerciseName(item)).length > 1;
+    const label = exerciseName(item) + (duplicate ? " · תרגיל " + (item.position + 1) : "");
+    const text = `${label} · סט ${row.position + 1} ${edited ? "עודכן" : "נשמר"}`;
+
     const updatedSets = [...sets.filter(set => set.id !== row.id), row];
-    select(workoutFocus(exercises, updatedSets, drafts()));
+    if (!edited) select({ exerciseId: item.id, position: nextTarget(item, updatedSets, row.position) });
+    setNotice({ text });
   };
   const exerciseAdded = (item) => {
     setAddingExercise(false);
-    select({ exerciseId: item.id, position: 0 });
+    select({ exerciseId: item.id, position: 0, added: item });
     setNotice({ text: "התרגיל נוסף לאימון" });
   };
   const saveDate = async () => {
@@ -183,7 +230,7 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
 
     <div style={{ ...card, borderColor: "#315747" }}>
       <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", gap:8}}>
-        <strong style={{ fontSize: 22 }}>{session.template_name}</strong><button data-workout-back style={quiet} disabled={busy || pendingSets > 0} onClick={onBack}>{backLabel}</button>
+        <strong style={{ fontSize: 22 }}>{session.template_name}</strong><button data-workout-back style={quiet} disabled={busy} onClick={item && session.status === "in_progress" ? () => select(null) : onBack}>{item && session.status === "in_progress" ? "לרשימה" : backLabel}</button>
       </div>
       <div style={muted}>{session.status === "cancelled" ? "אימון מבוטל" : session.status === "completed" ? "עריכת אימון שהושלם" : "אימון פתוח"}{session.partial ? " · חלקי" : ""} · {progress.saved}/{progress.total} סטי יעד</div>
       <details><summary>אפשרויות אימון</summary>
@@ -193,37 +240,57 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
       {session.kind === "strength" && session.status === "in_progress" &&
         <button style={{ ...quiet, display: "block", marginTop: 12 }} disabled={busy || pendingSets > 0} onClick={() => setAddingExercise(true)}>+ הוסף תרגיל</button>}
       </details>
-      {session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {localStorage.removeItem(timerKey); setRestUntil(0);}}>המשך עכשיו</button></div>}
+      {session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {data.writeLocal(timerKey, { started: Date.now(), until: 0 });}}>המשך עכשיו</button></div>}
     </div>
     {addingExercise && <AddWorkoutExercise sessionId={session.id} sessionExercises={exercises} catalog={data.exercises}
-      onAdd={data.addSessionExercise} onAdded={exerciseAdded} onClose={() => setAddingExercise(false)} />}
-    <button style={{ ...quiet, textAlign: "start", background: card.background, borderColor: card.border }} aria-expanded={listOpen}
-      aria-controls="active-workout-exercises" disabled={pendingSets > 0} onClick={() => setListOpen(!listOpen)}>
-      <span aria-hidden="true">{listOpen ? "▾ " : "◂ "}</span>{listOpen ? "הסתר תרגילים" : "בחר תרגיל"}
-    </button>
-    <div id="active-workout-exercises" hidden={!listOpen}>
-    {listOpen && exercises.map(exercise => {
-      const progress = targetSetProgress([exercise], sets);
-      return <button key={exercise.id} style={{ ...quiet, width: "100%", marginBottom: 6 }} aria-pressed={item?.id === exercise.id} onClick={() => chooseExercise(exercise)}>
-        {exercise.exercise_name} · {exercise.status === "skipped" ? "דולג" : progress.saved === progress.total ? "הושלם" : `${progress.saved}/${progress.total}`}
-        {item?.id === exercise.id && " · פעיל"}
-      </button>;
-    })}
-    </div>
-    {item && <section style={card}>
-      <strong style={{ fontSize: 21 }}>{item.exercise_name}</strong>
-      {item.notes && <div style={muted}>{item.notes}</div>}
-      {session.status !== "cancelled" && item.status !== "skipped" && <SetRow key={`${item.id}-${position}-${saved?.revision || 0}`} item={item} position={position} target={item.target_sets[position]}
-        priorToday={currentSets.filter(set => set.position < position).at(-1)} previous={(previous[item.id] || []).find(set => set.set_position === position)} saved={saved} userId={data.userId} sessionId={session.id} onSave={saveSet} onSaved={setSaved} />}
-      {currentSets.map(set => <button disabled={pendingSets > 0} key={set.id} style={{ ...quiet, display: "block", width: "100%", marginTop: 6 }} onClick={() => select({exerciseId: item.id, position: set.position})}>
-        סט {set.position + 1} · {set.reps} חזרות {set.load_kg != null && `· ${set.load_kg} ק״ג`} · עריכה
-      </button>)}
-      {session.status !== "cancelled" && <div style={{display:"flex", gap:8, marginTop:10}}>
-        {item.status !== "skipped" && <button disabled={pendingSets > 0} style={quiet} onClick={() => select({ exerciseId: item.id, position: Math.max(item.target_sets.length, ...currentSets.map(set => set.position + 1), ...drafts().filter(d => d.exerciseId === item.id).map(d => d.position + 1)) })}>+ הוסף סט</button>}
+      onChoose={exercise => { setAddingExercise(false); chooseExercise(exercise); }} onAdd={data.addSessionExercise} onAdded={exerciseAdded} onClose={() => setAddingExercise(false)} />}
+    {!listOpen && <button style={quiet} onClick={() => select(null)}>חזרה לרשימת התרגילים</button>}
+    {listOpen && <div id="active-workout-exercises" ref={listRef} tabIndex={-1}>
+      {exercises.map((exercise,index) => {
+        const counts = finishCounts([exercise], sets);
+        const dirty = drafts.filter(d => d.exerciseId === exercise.id);
+        return <button key={exercise.id} data-workout-focus={`active-${exercise.id}`}
+          style={{ ...quiet, width: "100%", marginBottom: 6, overflowWrap: "anywhere" }} onClick={() => chooseExercise(exercise)}>
+          {index + 1}. {exerciseName(exercise)} · {counts.saved}/{counts.total} תועדו
+          {exercise.status === "skipped" ? ` · דולג (${counts.skipped})` : !counts.remaining && " · הושלם"}
+          {dirty.some(d => d.attempt) && " · ממתין לאימות"}
+          {dirty.some(d => d.temporary) ? " · טיוטה זמנית בלבד" : dirty.some(d => !d.attempt) && " · טיוטה"}
+        </button>;
+      })}
+    </div>}
+    {item && <section style={{ ...card, overflowWrap: "anywhere" }}>
+      <strong ref={heading} tabIndex={-1} style={{ fontSize: 21 }}>{exerciseName(item)}</strong>
+      {position == null && <div>{item.status === "skipped" ? "דולג" : "כל מיקומי היעד תועדו"}</div>}
+      <p style={{ fontSize: 14, margin: "6px 0" }}>{exerciseDescription(item) || "עדיין אין הסבר לתרגיל הזה"}</p>
+      {session.status === "in_progress" && session.kind === "strength" &&
+        <AliasEditor key={item.id} item={item} session={session} data={data} busy={busy} run={run} />}
+      {item.notes && (importNote(item.notes) ?
+        <details style={muted}><summary>פרטי ייבוא</summary><div>{item.notes}</div></details> :
+        <div style={{ ...muted, whiteSpace: "pre-wrap" }}><strong>הערות לתרגיל</strong><br />{item.notes}</div>)}
+      <div style={muted}>{item.target_sets.length} מתוכננים · {selector.counts.saved}/{selector.counts.total} מיקומים תועדו · {selector.counts.skipped} דולגו</div>
+      <div role="group" aria-label={`בחירת סט · ${exerciseName(item)}`} style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+        {selector.slots.map(slot => <button key={slot.position} style={position === slot.position ? button : quiet}
+          disabled={item.status === "skipped" || session.status === "cancelled"}
+          aria-current={position === slot.position ? "true" : undefined}
+          onClick={() => select({ exerciseId: item.id, position: slot.position })}>
+          סט {slot.position + 1} · {slot.label}{slot.extra && " · נוסף"}
+          {slot.row && <span style={{ display: "block" }}>{slot.row.reps} חזרות · {workoutLoadLabel(slot.row.load_kg, item.load_mode)}{slot.row.load_kg != null && " ק״ג"}</span>}
+        </button>)}
+      </div>
+      <div ref={noticeRef} role="status" aria-atomic="true" style={{ color: "#9ef2d2", fontWeight: 800 }}>
+        {notice && <div style={{ marginTop: 10 }}>{notice.text}</div>}
+      </div>
+      {session.status !== "cancelled" && position != null && item.status !== "skipped" && <SetRow key={`${item.id}-${position}-${saved?.revision || 0}`} item={item} position={position} target={item.target_sets[position]}
+        priorToday={currentSets.filter(set => set.position < position).at(-1)} previous={(previous[item.id] || []).find(set => set.set_position === position)} saved={saved} data={data} stored={drafts.find(d => d.exerciseId === item.id && d.position === position)} onSave={saveSet} onSaved={setSaved} />}
+      {session.status !== "cancelled" && <div style={{display:"flex", flexWrap:"wrap", gap:8, marginTop:10}}>
+        {item.status !== "skipped" && <button style={quiet} onClick={() => select({ exerciseId: item.id, position: selector.extra })}>+ הוסף סט</button>}
         <button disabled={busy || pendingSets > 0} style={quiet} onClick={async () => {
           const status = item.status !== "skipped" ? "skipped" : session.status === "in_progress" ? "pending" : "completed";
           const result = await run(() => data.setExerciseStatus(item, status), "עודכן");
-          if (result && !result.error) select(workoutFocus(exercises.map(e => e.id === item.id ? {...e, status} : e), sets, drafts()));
+          if (result && !result.error && generation === selection.current) {
+            if (status === "skipped") select(null);
+            else chooseExercise({ ...item, status });
+          }
         }}>{item.status === "skipped" ? "בטל דילוג" : "דלג על התרגיל"}</button>
       </div>}
     </section>}
@@ -232,9 +299,5 @@ export default function WorkoutSession({ data, busy, run, onBack, onFinish, onCo
       <button style={{ ...button, width: "100%", marginTop: 10 }} disabled={busy || pendingSets > 0} onClick={finish}>{complete ? "סיים אימון" : "סיים אימון חלקי"}</button>
     </div>}
     {error && <div role="alert" style={{ color: "#fb8b91" }}>{error}</div>}
-    <div role="status" aria-live="polite" aria-atomic="true"
-      style={{ position: "absolute", insetInline: 20, bottom: "calc(var(--bottom-nav-height) + 18px)", zIndex: 25, pointerEvents: "none" }}>
-      {notice && <div style={{ border: "1px solid #315747", borderRadius: 14, background: "#101918", color: "#9ef2d2", padding: "10px 14px", fontSize: 14, fontWeight: 800 }}>{notice.text}</div>}
-    </div>
   </div>;
 }

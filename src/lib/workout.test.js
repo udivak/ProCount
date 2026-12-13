@@ -102,3 +102,44 @@ test("partial finish counts saved targets on skipped exercises and excludes extr
   assert.deepEqual(finishCounts([{id:"a", target_sets:[{},{}], status:"skipped"}, {id:"b", target_sets:[{}]}],
     [{session_exercise_id:"a", position:0}, {session_exercise_id:"a", position:2}]), {saved:1, skipped:1, remaining:1, total:3});
 });
+
+import { setOutcome } from "./workout.js";
+test("missing set after timeout is uncertain, while replacement, move and deletion conflict", () => {
+  const v = { id: "a", position: 0, session_exercise_id: "i", load_kg: 0, reps: 8, kind: "work" };
+  const row = { ...v, revision: 2 };
+  assert.equal(setOutcome(v, 0, [], false), "unknown");
+  assert.equal(setOutcome(v, 0, [], true), "failed");
+  assert.equal(setOutcome(v, 1, [], false), "conflict");
+  assert.equal(setOutcome(v, 1, [row]), "saved");
+  assert.equal(setOutcome(v, 0, [{ ...row, id: "b" }]), "conflict");
+  assert.equal(setOutcome(v, 1, [{ ...row, position: 2 }]), "conflict");
+  assert.equal(setOutcome(v, 2, [row]), "unknown");
+});
+
+import { nextTarget, sessionLocation } from "./workout.js";
+test("advance within one occurrence then wrap, summarize, and restore legacy positions", () => {
+  const item = { id: "seven", target_sets: [{},{},{}] };
+  const rows = [{ session_exercise_id: "seven", position: 1 }];
+  assert.equal(nextTarget(item, rows, 1), 2);
+  rows.push({ ...rows[0], position: 2 });
+  assert.equal(nextTarget(item, rows, 2), 0);
+  rows.push({ ...rows[0], position: 0 });
+  assert.equal(nextTarget(item, rows, 0), null);
+  assert.equal(sessionLocation([item], { exerciseId: "seven", position: 1 }).position, 1);
+  assert.equal(sessionLocation([item], { exerciseId: "seven", position: -1 }).view, "list");
+  assert.equal(sessionLocation([item], { exerciseId: "gone", position: 0 }).view, "list");
+});
+
+import { setSlots } from "./workout.js";
+test("selector merges warmups, extra drafts and the selected empty slot without extending targets", () => {
+  const item = { id: "i", target_sets: [{},{},{}] };
+  const sets = [0,1,3].map(position => ({ position, session_exercise_id: "i", kind: position === 1 ? "warmup" : "work" }));
+  const drafts = [{ exerciseId: "i", position: 2 }, { exerciseId: "i", position: 0 }];
+  const result = setSlots(item, sets, drafts, 4);
+  assert.deepEqual(result.slots.map(s => s.position), [0,1,2,3,4]);
+  assert.equal(result.slots[1].label, "חימום · נשמר");
+  assert.equal(result.extra, 4);
+  assert.equal(result.counts.saved, 2);
+  assert.equal(setSlots({ ...item, status: "skipped" }, sets, drafts).counts.skipped, 1);
+  assert.equal(setSlots({ ...item, target_sets: [] }, [], [], 0).extra, 0);
+});

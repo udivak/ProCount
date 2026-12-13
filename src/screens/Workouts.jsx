@@ -143,8 +143,9 @@ export default function Workouts({ data, onConfirm, scrollRef, entryProgress, on
   }, [view, scrollRef]);
 
   const go = (next, location = null) => {
-    scrollTarget.current = location || { top: 0 };
-    currentLocation.current = scrollTarget.current;
+    // WorkoutSession owns its list anchor and exercise focus, including after reload.
+    scrollTarget.current = next === "session" ? null : location || { top: 0 };
+    currentLocation.current = scrollTarget.current || { top: 0 };
     setView(next);
   };
   const rememberOrigin = (tab, focus) => {
@@ -394,7 +395,7 @@ export default function Workouts({ data, onConfirm, scrollRef, entryProgress, on
     {view === "strength-detail" && detail?.session.id === readingId && <StrengthDetails key={detail.session.id} detail={detail} expanded={focusedExercise} onExpand={setFocusedExercise}
       onBack={back} backLabel={backLabel} onEdit={(id) => { setFocusedExercise(id); rememberDetails("strength-edit"); }} />}
 
-    {(view === "session" || view === "strength-edit") && detail && <WorkoutSession key={detail.session.id}
+    {(view === "session" || view === "strength-edit") && detail && <WorkoutSession scrollRef={scrollRef} key={detail.session.id}
       data={data} busy={busy} run={run} onConfirm={onConfirm} initialExerciseId={view === "strength-edit" ? focusedExercise : null}
       backLabel={view === "strength-edit" ? "חזרה לפרטי האימון" : backLabel}
       onBack={() => {
@@ -406,7 +407,8 @@ export default function Workouts({ data, onConfirm, scrollRef, entryProgress, on
       onFinish={async (partial) => {
         const result = await run(() => data.finishSession(detail.session, partial), "האימון נשמר");
         if (!result || result.error) return "סיום האימון נכשל. נסה שוב.";
-        localStorage.removeItem(`workout-timer:${data.userId}:${detail.session.id}`);
+        data.writeLocal(`workout-timer:${data.userId}:${detail.session.id}`, null);
+        data.writeLocal(`workout-location:${data.userId}:${detail.session.id}`, null);
         savedHistory("האימון נשמר");
       }} />}
 

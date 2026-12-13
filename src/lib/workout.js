@@ -107,3 +107,48 @@ export function finishCounts(exercises, sets) {
   }
   return { total, saved, skipped, remaining: total - saved - skipped };
 }
+
+export function setOutcome(values, revision, rows, rejected = false) {
+  if (rows.length === 1 && confirmsWorkoutSet(rows[0], values, revision)) return "saved";
+  const unchanged = revision === 0 ? rows.length === 0 :
+    rows.length === 1 && rows[0].id === values.id && rows[0].revision === revision &&
+    rows[0].session_exercise_id === values.session_exercise_id && rows[0].position === values.position;
+  return unchanged ? rejected ? "failed" : "unknown" : "conflict";
+}
+
+export function nextTarget(item, sets, after) {
+  const count = Math.max(1, item.target_sets.length);
+  const taken = new Set(sets.filter(s => s.session_exercise_id === item.id).map(s => s.position));
+  for (let i = 1; i <= count; i++) {
+    const position = (Math.min(after, count - 1) + i) % count;
+    if (!taken.has(position)) return position;
+  }
+  return null;
+}
+
+export function sessionLocation(items, location) {
+  const { view, exerciseId, position, anchor, top } = location || {};
+  const list = { view: "list", anchor, top: Number.isFinite(top) && top >= 0 ? top : 0 };
+  if ((view && view !== "exercise") || !items.some(e => e.id === exerciseId) ||
+    !(Number.isSafeInteger(position) && position >= 0 && position <= 2147483647 ||
+      (view === "exercise" && position === null))) return list;
+  return { ...list, view: "exercise", exerciseId, position };
+}
+
+export function setSlots(item, sets, drafts, selected) {
+  const rows = new Map(sets.filter(s => s.session_exercise_id === item.id).map(s => [s.position, s]));
+  const local = new Map(drafts.filter(d => d.exerciseId === item.id).map(d => [d.position, d]));
+  const planned = item.target_sets.length;
+  const positions = new Set([0, ...item.target_sets.keys(), ...rows.keys(), ...local.keys()]);
+  const extra = !planned && !rows.has(0) && !local.has(0) ? 0 : Math.max(...positions) + 1;
+  if (selected != null) positions.add(selected);
+  const slots = [...positions].sort((a,b) => a-b).map(position => {
+    const row = rows.get(position), draft = local.get(position);
+    const status = draft?.phase === "saving" ? "שומר…" : draft?.attempt ? "ממתין לאימות" :
+      draft?.phase === "failed" ? "לא נשמר" : draft?.phase === "conflict" ? "התנגשות" :
+      draft ? row ? "עריכה בטיוטה" : "טיוטה" : row ? "נשמר" : "טרם הוזן";
+    const label = (row?.kind === "warmup" ? "חימום · " : "") + status;
+    return { position, label, row, extra: position >= Math.max(1, planned) };
+  });
+  return { slots, extra, counts: finishCounts([item], sets) };
+}

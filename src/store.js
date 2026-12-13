@@ -8,7 +8,7 @@ import { gramsPerServing } from "./lib/nutrition.js";
 import { findExactFood, insertOrFind, nonNegativeNumber, saveLoggedFood } from "./lib/write.js";
 import { reconcileDeletedRow } from "./lib/delete.js";
 import { applyReturnedEntry, isValidEntryMealUpdate } from "./lib/meal.js";
-import { confirmsWorkoutSet } from "./lib/workout.js";
+import { confirmsWorkoutSet, setOutcome } from "./lib/workout.js";
 import { defaultStrengthProgress } from "./lib/workout-reading.js";
 import { trainingTrend, workoutTrendWindow } from "./lib/training-trends.js";
 import { confirmsWalkSave } from "./lib/walking.js";
@@ -357,7 +357,11 @@ export function useData(session) {
   }, [session]);
 
   const signOut = useCallback(() => {
-    for (const key of Object.keys(localStorage)) if (key.startsWith(`workout-draft:${session.user.id}:`)) localStorage.removeItem(key);
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(`workout-draft:${session.user.id}:`)) localStorage.removeItem(key);
+      }
+    } catch { /* unavailable storage must not prevent signing out */ }
     return supabase.auth.signOut();
   }, [session.user.id]);
 
@@ -446,6 +450,7 @@ export function useWorkouts(session, enabled, today) {
   const [error, setError] = useState("");
   const historyRequest = useRef(0);
   const detailRequest = useRef(0);
+  const requestedSession = useRef(null);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -510,7 +515,62 @@ export function useWorkouts(session, enabled, today) {
     return { data: result.data, error: result.error || (!result.data ? new Error("stale") : null) };
   };
 
+  const mutation = useRef(0);
+  const locks = useRef(new Set());
+  const volatile = useRef(new Map());
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const warn = event => {
+      if ([...volatile.current].some(([k,v]) => k.startsWith("workout-draft:") && v)) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  const readLocal = key => {
+    if (volatile.current.has(key)) return volatile.current.get(key);
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+  };
+  const writeLocal = (key, value) => {
+    try {
+      if (value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+      volatile.current.delete(key);
+    } catch { volatile.current.set(key, value); }
+    refresh(n => n + 1);
+  };
+  const sessionDrafts = id => {
+    const prefix = `workout-draft:${session.user.id}:${id}:`;
+    const keys = new Set(volatile.current.keys());
+    try { Object.keys(localStorage).forEach(k => keys.add(k)); } catch { /* memory only */ }
+    return [...keys].filter(k => k.startsWith(prefix)).flatMap(key => {
+      const [exerciseId, pos] = key.slice(prefix.length).split(":");
+      const d = readLocal(key);
+      if (!d?.id || !/^\d+$/.test(pos)) return [];
+      return [{ ...d, key, exerciseId, position: Number(pos), temporary: volatile.current.has(key),
+        phase: locks.current.has(key) ? "saving" : d.phase }];
+    });
+  };
+  const blocked = id => sessionDrafts(id).some(d => d.attempt);
+
+  const confirmAttempt = (key, draft, open) => {
+    const { token, revision, rest, started } = draft.attempt;
+    if (readLocal(key)?.attempt?.token !== token) return false;
+    writeLocal(key, null);
+    if (open && !revision && rest) {
+      const timerKey = `workout-timer:${session.user.id}:${draft.sessionId}`;
+      const timer = readLocal(timerKey);
+      if (!timer || typeof timer === "number" || timer.started < started)
+        writeLocal(timerKey, { started, until: started + rest * 1000, token });
+    }
+    return true;
+  };
+
   const loadSession = async (id) => {
+    const version = mutation.current;
+    requestedSession.current = id;
     const request = ++detailRequest.current;
     const [sessionResult, exercisesResult, swimResult] = await Promise.all([
       supabase.from("workout_sessions").select(`*,${WALK_DETAILS}`).eq("id", id).maybeSingle(),
@@ -518,7 +578,7 @@ export function useWorkouts(session, enabled, today) {
       supabase.from("workout_swim_details").select("duration_seconds,distance_m,pool_length_m,length_count,stroke").eq("session_id", id).maybeSingle(),
     ]);
     const failure = sessionResult.error || exercisesResult.error || swimResult.error;
-    if (failure || !sessionResult.data) return { error: failure || new Error("missing_session") };
+    if (failure || !sessionResult.data || sessionResult.data.id !== id || sessionResult.data.user_id !== session.user.id) return { error: failure || new Error("missing_session") };
     const exercises = exercisesResult.data || [];
     const sets = [];
     for (let offset = 0; exercises.length; offset += 1000) {
@@ -531,9 +591,15 @@ export function useWorkouts(session, enabled, today) {
     const { workout_walk_details: walk, ...sessionRow } = sessionResult.data;
     if (sessionRow.kind === "walking" && !walk) return { error: new Error("missing_walk_details") };
     const next = { session: sessionRow, exercises, sets, swim: swimResult.data, walk };
-    if (request === detailRequest.current) {
-      setDetail((old) => old?.session.id === id && old.session.revision > next.session.revision ? old : next);
+    if (request !== detailRequest.current) return { error: new Error("stale") };
+    if (version !== mutation.current) return loadSession(id);
+    for (const draft of sessionDrafts(id)) {
+      if (!draft.attempt || locks.current.has(draft.key)) continue;
+      const { values, revision } = draft.attempt;
+      const row = sets.find(r => r.session_exercise_id === draft.exerciseId && r.position === draft.position);
+      if (confirmsWorkoutSet(row, values, revision)) confirmAttempt(draft.key, draft, sessionRow.status === "in_progress");
     }
+    setDetail((old) => old?.session.id === id && old.session.revision > next.session.revision ? old : next);
     return { data: next, error: null };
   };
 
@@ -549,26 +615,60 @@ export function useWorkouts(session, enabled, today) {
     return result;
   };
 
-  const saveSet = async (values, current = null) => {
-    const revision = current?.revision || 0;
-    const confirm = (row) => confirmsWorkoutSet(row, values, revision);
-    let result;
+  const saveSet = async (key, draft, checkOnly = false) => {
+    const { values, revision, token } = draft.attempt;
+    if (locks.current.has(key)) return { error: "busy" };
+    const initialRead = detailRequest.current;
+    locks.current.add(key);
+    writeLocal(key, { ...draft, phase: "unknown" });
+    let result = {};
+    let phase = "unknown";
+    let row;
     try {
-      result = await supabase.rpc("save_workout_set", {
-        p_id: values.id, p_session_exercise_id: values.session_exercise_id,
-        p_position: values.position, p_kind: values.kind, p_load_kg: values.load_kg,
-        p_reps: values.reps, p_note: values.note || null, p_expected_revision: revision,
-      });
-    } catch (error) { result = { error }; }
-    if (result.error || !confirm(result.data)) {
-      const readback = await supabase.from("workout_sets").select("*").eq("id", values.id)
-        .eq("session_exercise_id", values.session_exercise_id).eq("position", values.position).maybeSingle();
-      if (readback.error || !confirm(readback.data)) {
-        return { data: null, error: result.error || readback.error || new Error("set_conflict") };
+      if (!checkOnly) {
+        try {
+          result = await supabase.rpc("save_workout_set", {
+            p_id: values.id, p_session_exercise_id: values.session_exercise_id,
+            p_position: values.position, p_kind: values.kind, p_load_kg: values.load_kg,
+            p_reps: values.reps, p_note: values.note || null, p_expected_revision: revision,
+          });
+        } catch (error) { result = { error }; }
       }
-      result = readback;
+      // A session reload may already have observed an edit or removal after the RPC committed.
+      const acknowledged = !result.error && confirmsWorkoutSet(result.data, values, revision);
+      if (acknowledged && initialRead === detailRequest.current) {
+        phase = "saved";
+        row = result.data;
+      } else {
+        const [byId, bySlot] = await Promise.all([
+          supabase.from("workout_sets").select("*").eq("id", values.id).maybeSingle(),
+          supabase.from("workout_sets").select("*").eq("session_exercise_id", values.session_exercise_id)
+            .eq("position", values.position).maybeSingle(),
+        ]);
+        if (!byId.error && !bySlot.error) {
+          const rows = [byId.data, bySlot.data].filter(Boolean);
+          if (rows.length === 2 && rows[0].id === rows[1].id && rows[0].revision === rows[1].revision) rows.pop();
+          phase = setOutcome(values, revision, rows, ["invalid_set", "23514", "42501"].includes(result.error?.message) ||
+            ["23514", "42501"].includes(result.error?.code));
+          row = rows[0];
+          if (phase === "unknown" && checkOnly) phase = "retry";
+          if (acknowledged && phase !== "saved") phase = "conflict";
+          if (phase === "conflict" && requestedSession.current === draft.sessionId) {
+            const latest = await loadSession(draft.sessionId);
+            if (latest.error) phase = "unknown";
+          }
+        }
+      }
+    } catch { phase = "unknown"; }
+    finally { locks.current.delete(key); refresh(n => n + 1); }
+    if (readLocal(key)?.attempt?.token !== token) return { error: "superseded" };
+    if (phase !== "saved") {
+      const unresolved = phase === "unknown" || phase === "retry";
+      writeLocal(key, { ...draft, phase, attempt: unresolved ? draft.attempt : null });
+      return { error: phase };
     }
-    const row = result.data;
+    if (!confirmAttempt(key, draft, detail.session.status === "in_progress")) return { error: "superseded" };
+    mutation.current++;
     setDetail((old) => {
       if (!old?.exercises.some((item) => item.id === row.session_exercise_id) ||
         old.sets.some((set) => set.id === row.id && set.revision > row.revision)) return old;
@@ -576,7 +676,7 @@ export function useWorkouts(session, enabled, today) {
         !(set.session_exercise_id === row.session_exercise_id && set.position === row.position));
       return { ...old, sets: [...sets, row].sort((a, b) => a.position - b.position) };
     });
-    return result;
+    return { data: row };
   };
 
   const addSessionExercise = async ({ sessionId, itemId, exerciseId, newExercise }) => {
@@ -609,24 +709,77 @@ export function useWorkouts(session, enabled, today) {
     return result;
   };
 
+  const renameExercise = async (parent, item, name) => {
+    const matches = (sessionRow, child) => sessionRow?.id === parent.id && sessionRow.status === "in_progress" &&
+      sessionRow.revision === parent.revision + 1 && child?.session_id === parent.id && child.id === item.id &&
+      child.display_name_override === name && child.revision === item.revision + 1;
+    let result;
+    try {
+      result = await supabase.rpc("rename_workout_exercise", {
+        p_session_id: parent.id, p_item_id: item.id, p_name: name,
+        p_session_revision: parent.revision, p_item_revision: item.revision,
+      });
+    } catch { /* reconcile below */ }
+    let { session: updated, item: child } = result?.data || {};
+    if (result?.error || !matches(updated, child)) {
+      const read = await loadSession(parent.id);
+      if (read.error) return read;
+      updated = read.data.session;
+      child = read.data.exercises.find(e => e.id === item.id);
+      if (!matches(updated, child)) return { error: new Error(
+        updated.revision === parent.revision && child?.revision === item.revision ? "unconfirmed" : "stale") };
+    }
+    mutation.current++;
+    setDetail(old => old?.session.id !== updated.id || old.session.revision > updated.revision ? old :
+      { ...old, session: updated, exercises: old.exercises.map(e => e.id === child.id && e.revision <= child.revision ? child : e) });
+    setCatalog(old => old.open?.id === updated.id && old.open.revision <= updated.revision ? { ...old, open: updated } : old);
+    return { data: child };
+  };
+
   const setExerciseStatus = async (item, status) => {
-    const result = await supabase.rpc("set_workout_exercise_status", {
-      p_id: item.id, p_status: status, p_expected_revision: item.revision,
-    });
-    if (result.data) setDetail((old) => old && ({ ...old, exercises: old.exercises.map((value) => value.id === item.id ? result.data : value) }));
-    return { data: result.data, error: result.error || (!result.data ? new Error("stale") : null) };
+    if (blocked(item.session_id)) return { error: "pending" };
+    const matches = row => row?.id === item.id && row.session_id === item.session_id &&
+      row.status === status && row.revision === item.revision + 1;
+    let row;
+    try {
+      const result = await supabase.rpc("set_workout_exercise_status", {
+        p_id: item.id, p_status: status, p_expected_revision: item.revision,
+      });
+      if (!result.error) row = result.data;
+    } catch { /* reconcile below */ }
+    if (!matches(row)) {
+      const read = await loadSession(item.session_id);
+      row = read.data?.exercises.find(e => e.id === item.id);
+      if (!matches(row)) return { error: read.error || new Error("stale") };
+    }
+    mutation.current++;
+    setDetail(old => old?.session.id !== item.session_id ? old : { ...old,
+      exercises: old.exercises.map(e => e.id === row.id && e.revision <= row.revision ? row : e) });
+    return { data: row };
   };
 
   const finishSession = async (sessionRow, partial) => {
-    const result = await supabase.from("workout_sessions")
-      .update({ status: "completed", partial, completed_at: sessionRow.started_at ? new Date().toISOString() : null,
-        revision: sessionRow.revision + 1 })
-      .eq("id", sessionRow.id).eq("revision", sessionRow.revision).eq("status", "in_progress").select().maybeSingle();
-    if (result.data) {
-      setDetail((old) => old && ({ ...old, session: result.data }));
-      setCatalog((old) => ({ ...old, open: old.open?.id === result.data.id ? null : old.open }));
+    if (blocked(sessionRow.id) || sessionRow.status !== "in_progress") return { error: new Error("pending") };
+    const matches = row => row?.id === sessionRow.id && row.user_id === session.user.id &&
+      row.status === "completed" && row.partial === partial && row.revision === sessionRow.revision + 1;
+    let row;
+    try {
+      const result = await supabase.from("workout_sessions")
+        .update({ status: "completed", partial, completed_at: sessionRow.started_at ? new Date().toISOString() : null,
+          revision: sessionRow.revision + 1 })
+        .eq("user_id", session.user.id).eq("id", sessionRow.id).eq("revision", sessionRow.revision)
+        .eq("status", "in_progress").select().maybeSingle();
+      if (!result.error) row = result.data;
+    } catch { /* reconcile below */ }
+    if (!matches(row)) {
+      const read = await loadSession(sessionRow.id);
+      row = read.data?.session;
+      if (!matches(row)) return { error: read.error || new Error("stale") };
     }
-    return { data: result.data, error: result.error || (!result.data ? new Error("stale") : null) };
+    mutation.current++;
+    setDetail(old => old?.session.id === row.id && old.session.revision <= row.revision ? { ...old, session: row } : old);
+    setCatalog(old => ({ ...old, open: old.open?.id === row.id ? null : old.open }));
+    return { data: row };
   };
 
   const loadHistory = async (page = 0, includeCancelled = false, kind = "", pageCount = 1) => {
@@ -799,7 +952,7 @@ export function useWorkouts(session, enabled, today) {
   return { ...catalog, detail, history, hasMore, today, consistency: consistency?.to === today ? consistency : null, consistencyError, loading, error, userId: session.user.id,
     loadCatalog, saveExercise, archiveExercise, saveTemplate, archiveTemplate,
     saveSwim, findSwimOnDate, loadCardioProgress, loadLatestSwim, loadProgressChoices, saveWalk,
-    loadSession, startSession, saveSet, addSessionExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, loadPlanPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
+    readLocal, writeLocal, sessionDrafts, loadSession, startSession, saveSet, addSessionExercise, renameExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, loadPlanPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
 }
 
 function compressToBase64(file, max = 1024, quality = 0.8) {
