@@ -1,3 +1,4 @@
+import { exerciseName, validAlias } from "../lib/workout-reading.js";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { parseSet, finishCounts, workoutFocus, setSlots, nextTarget, sessionLocation, targetReps, workoutLoadLabel } from "../lib/workout.js";
 import { todayLocal } from "../lib/date.js";
@@ -10,6 +11,38 @@ const input = { width: "100%", minWidth: 0, minHeight: 44, border: "1px solid #3
 const button = { minHeight: 44, border: "1px solid #39e6b2", borderRadius: 12, background: "#39e6b2", color: "#03120d", font: "800 14px Heebo, sans-serif", padding: "8px 12px", cursor: "pointer" };
 const quiet = { ...button, background: "#17231e", color: "#8ff0ce", borderColor: "#315747" };
 const muted = { color: "#8a9994", fontSize: 12 };
+
+function AliasEditor({ item, session, data, busy, run }) {
+  const [name, setName] = useState(null);
+  const [warning, setWarning] = useState("");
+  const trigger = useRef(null);
+  const close = () => {
+    setName(null);
+    setWarning("");
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  };
+  const save = async value => {
+    const result = await run(() => data.renameExercise(session, item, value), "השם עודכן באימון הזה");
+    if (result && !result.error) close();
+    else setWarning(result?.error?.message === "stale" ?
+      "האימון השתנה. בדוק את השם הנוכחי לפני שמירה חוזרת." : "עדכון השם לא אומת. נסה שוב.");
+  };
+  if (name === null) return <button ref={trigger} disabled={busy} style={quiet}
+    onClick={() => setName(exerciseName(item))}>ערוך שם באימון הזה</button>;
+  return <fieldset disabled={busy} style={{ ...card, minWidth: 0 }}>
+    <legend>שינוי באימון הזה בלבד</legend>
+    <div>שם מקורי · {item.exercise_name}</div>
+    <label>שם באימון הזה<input autoFocus style={input} value={name} onChange={e => setName(e.target.value)} /></label>
+    {!validAlias(name) && <div role="alert">יש להזין בין 1 ל־120 תווים בשורה אחת</div>}
+    {warning && <div role="alert">{warning} השם הנוכחי · {exerciseName(item)}</div>}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+      <button style={button} disabled={!validAlias(name) || name.trim() === exerciseName(item)}
+        onClick={() => save(name.trim() === item.exercise_name ? null : name.trim())}>שמור שם</button>
+      {item.display_name_override && <button style={quiet} onClick={() => save(null)}>חזור לשם המקורי</button>}
+      <button style={quiet} onClick={close}>ביטול</button>
+    </div>
+  </fieldset>;
+}
 
 function SetRow({ item, position, target, previous, priorToday, saved, data, stored, onSave, onSaved }) {
   const { session } = data.detail;
@@ -49,7 +82,7 @@ function SetRow({ item, position, target, previous, priorToday, saved, data, sto
     {!saving && unresolved && <div role="alert">סט {position + 1} עדיין לא אומת
       <button style={quiet} onClick={save}>{draft.phase === "retry" ? "נסה שוב" : "בדוק שוב"}</button>
     </div>}
-    {draft.phase === "failed" && <div role="alert">{item.exercise_name} · סט {position + 1} לא נשמר</div>}
+    {draft.phase === "failed" && <div role="alert">{exerciseName(item)} · סט {position + 1} לא נשמר</div>}
   <fieldset disabled={unresolved || conflict} style={{ border: "1px solid #27302c", borderRadius: 12, padding: 10, margin: "12px 0 0", minWidth: 0 }}>
     <legend style={{ color: "#8ff0ce", fontWeight: 700 }}>סט {position + 1}
       {position >= Math.max(1, item.target_sets.length) ? " · נוסף" :
@@ -160,8 +193,8 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   const generation = selection.current;
   const setSaved = (row, edited) => {
     if (selection.current !== generation) return;
-    const duplicate = exercises.filter(e => e.exercise_name === item.exercise_name).length > 1;
-    const label = item.exercise_name + (duplicate ? " · תרגיל " + (item.position + 1) : "");
+    const duplicate = exercises.filter(e => exerciseName(e) === exerciseName(item)).length > 1;
+    const label = exerciseName(item) + (duplicate ? " · תרגיל " + (item.position + 1) : "");
     setNotice({ text: `${label} · סט ${row.position + 1} ${edited ? "עודכן" : "נשמר"}` });
 
     const updatedSets = [...sets.filter(set => set.id !== row.id), row];
@@ -203,21 +236,23 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
         const dirty = drafts().filter(d => d.exerciseId === exercise.id);
         return <button key={exercise.id} data-workout-focus={`active-${exercise.id}`}
           style={{ ...quiet, width: "100%", marginBottom: 6, overflowWrap: "anywhere" }} onClick={() => chooseExercise(exercise)}>
-          {index + 1}. {exercise.exercise_name} · {counts.saved}/{counts.total} תועדו
+          {index + 1}. {exerciseName(exercise)} · {counts.saved}/{counts.total} תועדו
           {exercise.status === "skipped" ? ` · דולג (${counts.skipped})` : !counts.remaining && " · הושלם"}
           {dirty.length > 0 && (dirty.some(d => d.attempt) ? " · ממתין לאימות" : " · טיוטה")}
         </button>;
       })}
     </div>}
     {item && <section style={{ ...card, overflowWrap: "anywhere" }}>
-      <strong ref={heading} tabIndex={-1} style={{ fontSize: 21 }}>{item.exercise_name}</strong>
+      <strong ref={heading} tabIndex={-1} style={{ fontSize: 21 }}>{exerciseName(item)}</strong>
       {position == null && <div>{item.status === "skipped" ? "דולג" : "כל מיקומי היעד תועדו"}</div>}
       <p style={{ fontSize: 14, margin: "6px 0" }}>{exerciseDescription(item) || "עדיין אין הסבר לתרגיל הזה"}</p>
+      {session.status === "in_progress" && session.kind === "strength" &&
+        <AliasEditor key={item.id} item={item} session={session} data={data} busy={busy} run={run} />}
       {item.notes && (importNote(item.notes) ?
         <details style={muted}><summary>פרטי ייבוא</summary><div>{item.notes}</div></details> :
         <div style={{ ...muted, whiteSpace: "pre-wrap" }}><strong>הערות לתרגיל</strong><br />{item.notes}</div>)}
       <div style={muted}>{item.target_sets.length} מתוכננים · {selector.counts.saved}/{selector.counts.total} מיקומים תועדו · {selector.counts.skipped} דולגו</div>
-      <div role="group" aria-label="בחירת סט" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+      <div role="group" aria-label={`בחירת סט · ${exerciseName(item)}`} style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
         {selector.slots.map(slot => <button key={slot.position} style={position === slot.position ? button : quiet}
           disabled={item.status === "skipped" || session.status === "cancelled"}
           aria-current={position === slot.position ? "true" : undefined}

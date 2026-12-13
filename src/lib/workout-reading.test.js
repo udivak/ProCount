@@ -73,3 +73,17 @@ test("the default comparison can retain an older compatible pair after units cha
   assert.deepEqual(reading.strengthComparison(recent, chosen.measurement).map((p) => p.sessionId), ["second", "first"]);
   assert.deepEqual(reading.sameMeasurementPoints(recent, chosen.measurement).map((p) => p.sessionId), ["second", "first"]);
 });
+
+test("aliases are per occurrence and do not change connector snapshots", async () => {
+  const { shapeSessions } = await import("../../supabase/functions/mcp/shape.js");
+  const item = { exercise_name: "Row", exercise_id: "x", workout_sets: [] };
+  const alias = { ...item, display_name_override: "My Row" };
+  assert.equal(reading.exerciseName(alias), "My Row");
+  assert.equal(reading.exerciseName(item), "Row");
+  const snapshot = shapeSessions([{ workout_session_exercises: [alias] }]);
+  assert.equal(snapshot[0].exercises[0].name, "Row");
+  assert.equal(JSON.stringify(snapshot).includes("My Row"), false);
+  assert.equal(reading.validAlias("  "), false);
+  assert.equal(reading.validAlias("Row\n2"), false);
+  assert.equal(reading.validAlias("א".repeat(121)), false);
+});

@@ -29,6 +29,16 @@ try {
     if (url.origin !== api) return route.abort();
     const answer = json => route.fulfill({ json });
     const name = url.pathname.split("/").at(-1);
+    if (name === "rename_workout_exercise") {
+      const p = route.request().postDataJSON();
+      const item = items.find(i => i.id === p.p_item_id);
+      assert.equal(p.p_item_revision, item.revision);
+      assert.equal(p.p_session_revision, session.revision);
+      item.revision++;
+      session.revision++;
+      item.display_name_override = p.p_name;
+      return route.fulfill({ status: 504, json: {} });
+    }
     if (name === "set_workout_exercise_status") {
       const p = route.request().postDataJSON();
       const item = items.find(i => i.id === p.p_id);
@@ -47,6 +57,8 @@ try {
     if (name === "workout_templates") return answer([{ id: uuid(5), name: "C", kind: "strength" }]);
     if (name === "workout_template_exercises") return answer(items.map(i => ({ ...i, template_id: uuid(5) })));
     if (name === "workout_session_exercises") return answer(items);
+    if (name === "workout_sets" && url.searchParams.get("select")?.startsWith("session_exercise_id,"))
+      return answer(rows.map(row => ({ ...row, workout_session_exercises: { session_id: session.id } })));
     if (name === "workout_sets") return answer(rows.filter(r => ["id","session_exercise_id","position"].every(k =>
       !url.searchParams.has(k) || url.searchParams.get(k) === "eq." + r[k])));
     if (name === "add_workout_session_exercise") errors.push("duplicate add");
@@ -105,7 +117,7 @@ try {
   await btn("חזרה לרשימת התרגילים").click();
   await list.nth(6).click();
   await page.locator("legend").waitFor();
-  assert.equal(await page.locator("[aria-label='בחירת סט'] button").count(), 3);
+  assert.equal(await page.locator("[aria-label^='בחירת סט'] button").count(), 3);
   await btn(/סט 3 · טרם/).click();
   await fill(6);
   await btn(/סט 1 · טרם/).click();
@@ -141,7 +153,7 @@ try {
   assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "6");
   await btn("+ הוסף סט").click();
   await btn("+ הוסף סט").click();
-  assert.equal(await page.locator("[aria-label='בחירת סט'] button").count(), 4);
+  assert.equal(await page.locator("[aria-label^='בחירת סט'] button").count(), 4);
   await btn(/סט 3 · טיוטה/).click();
   await fill(11);
   rows.push({ ...rows[1], id: uuid(888), position: 2, reps: 9 });
@@ -150,18 +162,36 @@ try {
   await btn("החל טיוטה לעריכה").click();
   assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "11");
   assert.equal(writes.length, 3);
+  await btn("ערוך שם באימון הזה").click();
+  await page.getByLabel("שם באימון הזה", { exact: true }).fill("  כינוי אישי  ");
+  await btn("שמור שם").click();
+  await page.getByRole("strong").filter({ hasText: "כינוי אישי" }).waitFor();
+  await enter();
+  await page.getByRole("strong").filter({ hasText: "כינוי אישי" }).waitFor();
+  await page.getByText(/משכו את ידית הפולי/).waitFor();
+  assert.equal(items[6].display_name_override, "כינוי אישי");
+  assert.equal(items[6].exercise_name, "פשיטות מרפקים בפולי עליון");
   await btn("דלג על התרגיל").click();
   await list.nth(6).waitFor();
   assert.match(await list.nth(6).innerText(), /דולג/);
   await list.nth(6).click();
   await btn("בטל דילוג").click();
   await btn("דלג על התרגיל").waitFor();
-  assert.equal(items[6].revision, 3);
+  assert.equal(items[6].revision, 4);
   await page.getByText("אפשרויות אימון").click();
   await btn("סיים אימון חלקי").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "סיים אימון חלקי" }).click();
   await page.getByText("האימון נשמר", { exact: true }).first().waitFor();
   assert.equal(session.status, "completed");
+  await page.locator(`[data-workout-focus="history-${session.id}"]`).click();
+  await btn(/כינוי אישי/).click();
+  await page.getByRole("table", { name: /כינוי אישי/ }).waitFor();
+  await page.getByText("פעולות", { exact: true }).click();
+  await btn("עריכת אימון").click();
+  await btn("חזרה לפרטי האימון").waitFor();
+  assert.equal(await btn("ערוך שם באימון הזה").count(), 0);
+  await btn("חזרה לפרטי האימון").click();
+  await btn(/כינוי אישי/).waitFor();
   assert.deepEqual(errors, []);
   console.log("Workout session passed");
 } finally {

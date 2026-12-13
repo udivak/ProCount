@@ -684,6 +684,33 @@ export function useWorkouts(session, enabled, today) {
     return result;
   };
 
+  const renameExercise = async (parent, item, name) => {
+    const matches = (sessionRow, child) => sessionRow?.id === parent.id && sessionRow.status === "in_progress" &&
+      sessionRow.revision === parent.revision + 1 && child?.session_id === parent.id && child.id === item.id &&
+      child.display_name_override === name && child.revision === item.revision + 1;
+    let result;
+    try {
+      result = await supabase.rpc("rename_workout_exercise", {
+        p_session_id: parent.id, p_item_id: item.id, p_name: name,
+        p_session_revision: parent.revision, p_item_revision: item.revision,
+      });
+    } catch { /* reconcile below */ }
+    let { session: updated, item: child } = result?.data || {};
+    if (result?.error || !matches(updated, child)) {
+      const read = await loadSession(parent.id);
+      if (read.error) return read;
+      updated = read.data.session;
+      child = read.data.exercises.find(e => e.id === item.id);
+      if (!matches(updated, child)) return { error: new Error(
+        updated.revision === parent.revision && child?.revision === item.revision ? "unconfirmed" : "stale") };
+    }
+    mutation.current++;
+    setDetail(old => old?.session.id !== updated.id || old.session.revision > updated.revision ? old :
+      { ...old, session: updated, exercises: old.exercises.map(e => e.id === child.id && e.revision <= child.revision ? child : e) });
+    setCatalog(old => old.open?.id === updated.id && old.open.revision <= updated.revision ? { ...old, open: updated } : old);
+    return { data: child };
+  };
+
   const setExerciseStatus = async (item, status) => {
     if (blocked(item.session_id)) return { error: "pending" };
     const matches = row => row?.id === item.id && row.session_id === item.session_id &&
@@ -900,7 +927,7 @@ export function useWorkouts(session, enabled, today) {
   return { ...catalog, detail, history, hasMore, today, consistency: consistency?.to === today ? consistency : null, consistencyError, loading, error, userId: session.user.id,
     loadCatalog, saveExercise, archiveExercise, saveTemplate, archiveTemplate,
     saveSwim, findSwimOnDate, loadCardioProgress, loadLatestSwim, loadProgressChoices, saveWalk,
-    readLocal, writeLocal, sessionDrafts, loadSession, startSession, saveSet, addSessionExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, loadPlanPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
+    readLocal, writeLocal, sessionDrafts, loadSession, startSession, saveSet, addSessionExercise, renameExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, loadPlanPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
 }
 
 function compressToBase64(file, max = 1024, quality = 0.8) {

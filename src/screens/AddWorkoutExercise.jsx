@@ -1,3 +1,4 @@
+import { exerciseName } from "../lib/workout-reading.js";
 import { useEffect, useRef, useState } from "react";
 import WorkoutExerciseFields, { blankExercise } from "./WorkoutExerciseFields.jsx";
 
@@ -78,7 +79,7 @@ export default function AddWorkoutExercise({ sessionId, sessionExercises, onChoo
       <summary>כבר באימון ({sessionExercises.length})</summary>
       {sessionExercises.map((item, i) => <button key={item.id} type="button" disabled={saving || uncertain}
         style={{ ...quiet, width: "100%", marginTop: 6, overflowWrap: "anywhere" }} onClick={() => onChoose(item)}>
-        עבור לתרגיל {i + 1} · {item.exercise_name}{item.status === "skipped" && " · דולג, ניתן לבטל דילוג"}
+        עבור לתרגיל {i + 1} · {exerciseName(item)}{item.status === "skipped" && " · דולג, ניתן לבטל דילוג"}
       </button>)}
     </details>}
     <form onSubmit={submit}>

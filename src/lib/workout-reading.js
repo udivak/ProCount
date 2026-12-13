@@ -83,3 +83,9 @@ export function defaultStrengthProgress(points) {
   }
   return comparison || first;
 }
+
+export const exerciseName = item => item.display_name_override || item.exercise_name;
+
+export function validAlias(name) {
+  return !!name.trim() && [...name.trim()].length <= 120 && !/[\p{Cc}\u2028\u2029]/u.test(name);
+}
