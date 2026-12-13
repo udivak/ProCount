@@ -76,6 +76,11 @@ try {
   await fill(8);
   await btn("חזרה לרשימת התרגילים").click();
   await list.nth(6).click();
+  await page.locator("legend").waitFor();
+  assert.equal(await page.locator("[aria-label='בחירת סט'] button").count(), 3);
+  await btn(/סט 3 · טרם/).click();
+  await fill(6);
+  await btn(/סט 1 · טרם/).click();
   await fill(13);
   await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
   await page.getByRole("timer").waitFor();
@@ -89,6 +94,7 @@ try {
   assert.equal(await list.nth(6).evaluate(el => document.activeElement === el), true);
   assert.equal(await page.getByRole("spinbutton").count(), 0);
   await list.nth(6).click();
+  await btn(/סט 2 · טרם/).click();
   await btn("המשך עכשיו").click();
   await fill(14);
   await btn("שמור סט").click();
@@ -100,6 +106,11 @@ try {
   await page.getByText(/סט 2 נשמר/).waitFor();
   assert.deepEqual(writes[1], writes[2]);
   assert.equal(rows.length, 2);
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "6");
+  await btn("+ הוסף סט").click();
+  await btn("+ הוסף סט").click();
+  assert.equal(await page.locator("[aria-label='בחירת סט'] button").count(), 4);
+  await btn(/סט 3 · טיוטה/).click();
   await fill(11);
   rows.push({ ...rows[1], id: uuid(888), position: 2, reps: 9 });
   await enter();

@@ -129,3 +129,17 @@ test("advance within one occurrence then wrap, summarize, and restore legacy pos
   assert.equal(sessionLocation([item], { exerciseId: "seven", position: -1 }).view, "list");
   assert.equal(sessionLocation([item], { exerciseId: "gone", position: 0 }).view, "list");
 });
+
+import { setSlots } from "./workout.js";
+test("selector merges warmups, extra drafts and the selected empty slot without extending targets", () => {
+  const item = { id: "i", target_sets: [{},{},{}] };
+  const sets = [0,1,3].map(position => ({ position, session_exercise_id: "i", kind: position === 1 ? "warmup" : "work" }));
+  const drafts = [{ exerciseId: "i", position: 2 }, { exerciseId: "i", position: 0 }];
+  const result = setSlots(item, sets, drafts, 4);
+  assert.deepEqual(result.slots.map(s => s.position), [0,1,2,3,4]);
+  assert.equal(result.slots[1].label, "חימום · נשמר");
+  assert.equal(result.extra, 4);
+  assert.equal(result.counts.saved, 2);
+  assert.equal(setSlots({ ...item, status: "skipped" }, sets, drafts).counts.skipped, 1);
+  assert.equal(setSlots({ ...item, target_sets: [] }, [], [], 0).extra, 0);
+});

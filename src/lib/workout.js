@@ -134,3 +134,21 @@ export function sessionLocation(items, location) {
       (view === "exercise" && position === null))) return list;
   return { ...list, view: "exercise", exerciseId, position };
 }
+
+export function setSlots(item, sets, drafts, selected) {
+  const rows = new Map(sets.filter(s => s.session_exercise_id === item.id).map(s => [s.position, s]));
+  const local = new Map(drafts.filter(d => d.exerciseId === item.id).map(d => [d.position, d]));
+  const planned = item.target_sets.length;
+  const positions = new Set([0, ...item.target_sets.keys(), ...rows.keys(), ...local.keys()]);
+  const extra = !planned && !rows.has(0) && !local.has(0) ? 0 : Math.max(...positions) + 1;
+  if (selected != null) positions.add(selected);
+  const slots = [...positions].sort((a,b) => a-b).map(position => {
+    const row = rows.get(position), draft = local.get(position);
+    const status = draft?.phase === "saving" ? "שומר…" : draft?.attempt ? "ממתין לאימות" :
+      draft?.phase === "failed" ? "לא נשמר" : draft?.phase === "conflict" ? "התנגשות" :
+      draft ? row ? "עריכה בטיוטה" : "טיוטה" : row ? "נשמר" : "טרם הוזן";
+    const label = (row?.kind === "warmup" ? "חימום · " : "") + status;
+    return { position, label, row, extra: position >= Math.max(1, planned) };
+  });
+  return { slots, extra, counts: finishCounts([item], sets) };
+}
