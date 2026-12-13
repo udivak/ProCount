@@ -72,6 +72,10 @@ try {
       const timeout = p.p_reps === 14 && writes.length === 2;
       if (p.p_reps === 16) await new Promise(resolve => { releaseSave = resolve; });
       if (!timeout) rows.push(row);
+      if (p.p_reps === 17) {
+        rows[rows.length - 1] = { ...row, revision: 2, reps: 18 };
+        await new Promise(resolve => { releaseSave = resolve; });
+      }
       if (p.p_reps === 15) {
         failReadback = true;
         return answer({ ...row, reps: 3 });
@@ -239,6 +243,18 @@ try {
   await page.getByText(/אימון פתוח · 5\/27/).waitFor();
   assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "12");
   await page.getByRole("strong").filter({ hasText: items[7].exercise_name }).waitFor();
+  await fill(17);
+  await btn("שמור סט").click();
+  await btn("שומר…").waitFor();
+  await btn("היום").click();
+  await btn("אימונים").click();
+  await btn(/המשך אימון ·/).click();
+  await btn("שומר…").waitFor();
+  releaseSave();
+  await page.getByText(/השתנה מאז/).waitFor();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "17");
+  await btn("טען מהשרת").click();
+  assert.equal(await page.getByRole("spinbutton", { name: /חזרות/ }).inputValue(), "18");
   await page.getByText("אפשרויות אימון").click();
   await btn("סיים אימון חלקי").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "סיים אימון חלקי" }).click();

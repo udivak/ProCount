@@ -446,6 +446,7 @@ export function useWorkouts(session, enabled, today) {
   const [error, setError] = useState("");
   const historyRequest = useRef(0);
   const detailRequest = useRef(0);
+  const requestedSession = useRef(null);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -565,6 +566,7 @@ export function useWorkouts(session, enabled, today) {
 
   const loadSession = async (id) => {
     const version = mutation.current;
+    requestedSession.current = id;
     const request = ++detailRequest.current;
     const [sessionResult, exercisesResult, swimResult] = await Promise.all([
       supabase.from("workout_sessions").select(`*,${WALK_DETAILS}`).eq("id", id).maybeSingle(),
@@ -572,7 +574,7 @@ export function useWorkouts(session, enabled, today) {
       supabase.from("workout_swim_details").select("duration_seconds,distance_m,pool_length_m,length_count,stroke").eq("session_id", id).maybeSingle(),
     ]);
     const failure = sessionResult.error || exercisesResult.error || swimResult.error;
-    if (failure || !sessionResult.data) return { error: failure || new Error("missing_session") };
+    if (failure || !sessionResult.data || sessionResult.data.id !== id || sessionResult.data.user_id !== session.user.id) return { error: failure || new Error("missing_session") };
     const exercises = exercisesResult.data || [];
     const sets = [];
     for (let offset = 0; exercises.length; offset += 1000) {
@@ -612,6 +614,7 @@ export function useWorkouts(session, enabled, today) {
   const saveSet = async (key, draft, checkOnly = false) => {
     const { values, revision, token } = draft.attempt;
     if (locks.current.has(key)) return { error: "busy" };
+    const initialRead = detailRequest.current;
     locks.current.add(key);
     writeLocal(key, { ...draft, phase: "unknown" });
     let result = {};
@@ -627,7 +630,9 @@ export function useWorkouts(session, enabled, today) {
           });
         } catch (error) { result = { error }; }
       }
-      if (!result.error && confirmsWorkoutSet(result.data, values, revision)) {
+      // A session reload may already have observed an edit or removal after the RPC committed.
+      const acknowledged = !result.error && confirmsWorkoutSet(result.data, values, revision);
+      if (acknowledged && initialRead === detailRequest.current) {
         phase = "saved";
         row = result.data;
       } else {
@@ -643,7 +648,11 @@ export function useWorkouts(session, enabled, today) {
             ["23514", "42501"].includes(result.error?.code));
           row = rows[0];
           if (phase === "unknown" && checkOnly) phase = "retry";
-          if (phase === "conflict" && detail.session.id === draft.sessionId) await loadSession(draft.sessionId);
+          if (acknowledged && phase !== "saved") phase = "conflict";
+          if (phase === "conflict" && requestedSession.current === draft.sessionId) {
+            const latest = await loadSession(draft.sessionId);
+            if (latest.error) phase = "unknown";
+          }
         }
       }
     } catch { phase = "unknown"; }

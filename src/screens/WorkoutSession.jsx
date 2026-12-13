@@ -273,7 +273,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
           aria-current={position === slot.position ? "true" : undefined}
           onClick={() => select({ exerciseId: item.id, position: slot.position })}>
           סט {slot.position + 1} · {slot.label}{slot.extra && " · נוסף"}
-          {slot.row && <span style={{ display: "block" }}>{slot.row.reps} חזרות · {workoutLoadLabel(slot.row.load_kg, item.load_mode)}</span>}
+          {slot.row && <span style={{ display: "block" }}>{slot.row.reps} חזרות · {workoutLoadLabel(slot.row.load_kg, item.load_mode)}{slot.row.load_kg != null && " ק״ג"}</span>}
         </button>)}
       </div>
       <div ref={noticeRef} role="status" aria-atomic="true" style={{ color: "#9ef2d2", fontWeight: 800 }}>
