@@ -8,7 +8,8 @@ const session = { id: uuid(500), user_id: userId, revision: 1, status: "in_progr
 const items = Array.from({ length: 9 }, (_, position) => ({
   id: uuid(600 + position), session_id: session.id, exercise_id: uuid(700 + position), position, revision: 1,
   exercise_name: ["האק סקוואט (hack squat)",,,,,,"פשיטות מרפקים בפולי עליון","כפיפות מרפקים בשיפוע חיובי כנגד משקולות יד"][position] || "תרגיל מספר " + (position + 1),
-  muscle_group: "רגליים", status: "pending", rest_seconds: 60, load_mode: "external",
+  notes: position === 6 ? "ערכי הסטים הועתקו מהאפליקציה הקודמת כפי שהוצגו; המאמן לא הגדיר שם יעד. המשקל הועתק ללא המרה." : "הערה אישית",
+  muscle_group: position === 6 ? "יד אחורית" : "רגליים", status: "pending", rest_seconds: 60, load_mode: "external",
   target_sets: Array(3).fill({ reps_min: 10, reps_max: 10, load_kg: 40 }),
 }));
 const rows = [], writes = [], errors = [];
@@ -108,6 +109,10 @@ try {
   await btn(/סט 3 · טרם/).click();
   await fill(6);
   await btn(/סט 1 · טרם/).click();
+  await page.getByText(/משכו את ידית הפולי/).waitFor();
+  assert.equal(await page.getByText(/ערכי הסטים הועתקו/).isVisible(), false);
+  await page.getByText("פרטי ייבוא").click();
+  assert.equal(await page.getByText(/ערכי הסטים הועתקו/).isVisible(), true);
   await fill(13);
   await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
   await page.getByRole("timer").waitFor();

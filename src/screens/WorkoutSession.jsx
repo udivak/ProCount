@@ -2,6 +2,7 @@ import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { parseSet, finishCounts, workoutFocus, setSlots, nextTarget, sessionLocation, targetReps, workoutLoadLabel } from "../lib/workout.js";
 import { todayLocal } from "../lib/date.js";
 
+import { exerciseDescription, importNote } from "../lib/exercise-descriptions.js";
 import AddWorkoutExercise from "./AddWorkoutExercise.jsx";
 
 const card = { border: "1px solid #27302c", borderRadius: 18, background: "#111512", padding: 16 };
@@ -211,7 +212,10 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
     {item && <section style={{ ...card, overflowWrap: "anywhere" }}>
       <strong ref={heading} tabIndex={-1} style={{ fontSize: 21 }}>{item.exercise_name}</strong>
       {position == null && <div>{item.status === "skipped" ? "דולג" : "כל מיקומי היעד תועדו"}</div>}
-      {item.notes && <div style={muted}>{item.notes}</div>}
+      <p style={{ fontSize: 14, margin: "6px 0" }}>{exerciseDescription(item) || "עדיין אין הסבר לתרגיל הזה"}</p>
+      {item.notes && (importNote(item.notes) ?
+        <details style={muted}><summary>פרטי ייבוא</summary><div>{item.notes}</div></details> :
+        <div style={{ ...muted, whiteSpace: "pre-wrap" }}><strong>הערות לתרגיל</strong><br />{item.notes}</div>)}
       <div style={muted}>{item.target_sets.length} מתוכננים · {selector.counts.saved}/{selector.counts.total} מיקומים תועדו · {selector.counts.skipped} דולגו</div>
       <div role="group" aria-label="בחירת סט" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
         {selector.slots.map(slot => <button key={slot.position} style={position === slot.position ? button : quiet}
