@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { exerciseDescription, importNote, guidance } from "./exercise-descriptions.js";
 
 test("every original plan exercise has guidance or an explicit reason to wait", () => {
-  assert.equal(new Set(guidance.map(g => g.name)).size, 21);
+  assert.equal(new Set(guidance.map(g => g.name)).size, 22);
   for (const g of guidance) {
     const item = { exercise_name: g.name, muscle_group: g.group, display_name_override: "כינוי" };
     assert.ok(exerciseDescription(item) || g.pending);
