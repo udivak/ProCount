@@ -709,14 +709,19 @@ export function useWorkouts(session, enabled, today) {
     return result;
   };
 
-  const renameExercise = async (parent, item, name) => {
+  const renameExercise = (parent, item, name) =>
+    updateExercise(parent, item, "rename_workout_exercise", { p_name: name }, "display_name_override", name);
+  const setWorkoutAction = (parent, item, action) =>
+    updateExercise(parent, item, "set_workout_action", { p_action: action }, "next_workout_action", action);
+
+  const updateExercise = async (parent, item, rpc, params, field, value) => {
     const matches = (sessionRow, child) => sessionRow?.id === parent.id && sessionRow.status === "in_progress" &&
       sessionRow.revision === parent.revision + 1 && child?.session_id === parent.id && child.id === item.id &&
-      child.display_name_override === name && child.revision === item.revision + 1;
+      child[field] === value && child.revision === item.revision + 1;
     let result;
     try {
-      result = await supabase.rpc("rename_workout_exercise", {
-        p_session_id: parent.id, p_item_id: item.id, p_name: name,
+      result = await supabase.rpc(rpc, {
+        p_session_id: parent.id, p_item_id: item.id, ...params,
         p_session_revision: parent.revision, p_item_revision: item.revision,
       });
     } catch { /* reconcile below */ }
@@ -863,7 +868,7 @@ export function useWorkouts(session, enabled, today) {
     }, error: null };
   };
 
-  const loadPrevious = (exerciseId, date, excludeSessionId = null) => supabase.rpc("workout_previous", {
+  const loadPrevious = (exerciseId, date, excludeSessionId = null) => supabase.rpc("workout_previous_action", {
     p_exercise_id: exerciseId, p_before: date, p_exclude_session_id: excludeSessionId,
   });
 
@@ -952,7 +957,7 @@ export function useWorkouts(session, enabled, today) {
   return { ...catalog, detail, history, hasMore, today, consistency: consistency?.to === today ? consistency : null, consistencyError, loading, error, userId: session.user.id,
     loadCatalog, saveExercise, archiveExercise, saveTemplate, archiveTemplate,
     saveSwim, findSwimOnDate, loadCardioProgress, loadLatestSwim, loadProgressChoices, saveWalk,
-    readLocal, writeLocal, sessionDrafts, loadSession, startSession, saveSet, addSessionExercise, renameExercise, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, loadPlanPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
+    readLocal, writeLocal, sessionDrafts, loadSession, startSession, saveSet, addSessionExercise, renameExercise, setWorkoutAction, setExerciseStatus, finishSession, loadHistory, loadProgress, loadPrevious, loadPlanPrevious, changeSessionDate, loadConsistency, setWeeklyGoal };
 }
 
 function compressToBase64(file, max = 1024, quality = 0.8) {

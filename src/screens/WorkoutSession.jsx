@@ -46,6 +46,23 @@ function AliasEditor({ item, session, data, busy, run }) {
 
 const shortDate = date => date.split("-").slice(1).reverse().join("/");
 
+const actions = [
+  ["increase_weight", "↑", "להעלות משקל"],
+  ["decrease_weight_more_reps", "↓", "להוריד משקל ולהוסיף חזרות"],
+];
+
+function Reminder({ result }) {
+  const source = result?.data?.[0];
+  const action = actions.find(([value]) => value === source?.next_workout_action);
+  if (!action) return null;
+  return <span style={{ display: "block", color: "#8ff0ce", margin: "6px 0" }}>
+    {action[1]} באימון הזה {action[2]}
+    <span style={{ display: "block", color: "#bfcec8", fontSize: 13 }}>
+      סומן באימון הקודם ב־<bdi dir="ltr">{shortDate(source.performed_on)}</bdi>
+    </span>
+  </span>;
+}
+
 function SetRow({ item, position, historyError, previous, priorToday, saved, data, stored, onSave, onSaved }) {
   const { session } = data.detail;
   const key = `workout-draft:${data.userId}:${session.id}:${item.id}:${position}`;
@@ -129,9 +146,11 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   });
   const listOpen = focus.view === "list";
   const selection = useRef(0);
+  const waitingForHistory = listOpen && !!focus.anchor && !previous[focus.anchor];
   const listRef = useRef(null);
   const heading = useRef(null);
   useLayoutEffect(() => {
+    if (waitingForHistory) return;
     const scroller = scrollRef.current;
     const target = listOpen ? [...listRef.current.querySelectorAll("button")].find(b =>
       b.dataset.workoutFocus === "active-" + focus.anchor) : heading.current;
@@ -142,7 +161,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
       if (target) node.scrollIntoView({ block: "nearest" });
     }
     return () => { selection.current++; };
-  }, [focus.exerciseId, focus.view, scrollRef]);
+  }, [focus.exerciseId, focus.view, scrollRef, waitingForHistory]);
   useEffect(() => {
     if (!listOpen || session.status !== "in_progress") return;
     const scroller = scrollRef.current;
@@ -185,7 +204,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   const pendingSets = drafts.filter(d => d.attempt).length;
   useEffect(() => {
     let alive = true;
-    setPrevious({});
+
     Promise.all(exercises.map(async item => {
       try { return [item.id, await data.loadPrevious(item.exercise_id, session.performed_on, session.id)]; }
       catch (error) { return [item.id, { error }]; }
@@ -265,6 +284,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
           style={{ ...quiet, width: "100%", marginBottom: 6, overflowWrap: "anywhere" }} onClick={() => chooseExercise(exercise)}>
           {index + 1}. {exerciseName(exercise)} · {counts.saved}/{counts.total} תועדו
           {exercise.status === "skipped" ? ` · דולג (${counts.skipped})` : !counts.remaining && " · הושלם"}
+          {session.status === "in_progress" && <Reminder result={previous[exercise.id]} />}
           {dirty.some(d => d.attempt) && " · ממתין לאימות"}
           {dirty.some(d => d.temporary) ? " · טיוטה זמנית בלבד" : dirty.some(d => !d.attempt) && " · טיוטה"}
         </button>;
@@ -272,6 +292,20 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
     </div>}
     {item && <section style={{ ...card, overflowWrap: "anywhere" }}>
       <strong ref={heading} tabIndex={-1} style={{ fontSize: 21 }}>{exerciseName(item)}</strong>
+      {session.status === "in_progress" && session.kind === "strength" && <>
+        <Reminder result={previous[item.id]} />
+        <fieldset disabled={busy || pendingSets > 0} style={{ border: 0, padding: 0, margin: "8px 0", minWidth: 0 }}>
+          <legend style={{ fontSize: 14 }}>לאימון הבא</legend>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1.35fr", gap: 6 }}>
+            {actions.map(([value, arrow, label]) => {
+              const active = item.next_workout_action === value;
+              return <button key={value} aria-pressed={active} style={active ? button : quiet}
+                onClick={() => run(() => data.setWorkoutAction(session, item, active ? null : value),
+                  active ? "הסימון בוטל" : "הסימון נשמר")}>{arrow} {label}</button>;
+            })}
+          </div>
+        </fieldset>
+      </>}
       {position == null && <div>{item.status === "skipped" ? "דולג" : "כל מיקומי היעד תועדו"}</div>}
       <p style={{ fontSize: 14, margin: "6px 0" }}>{exerciseDescription(item) || "עדיין אין הסבר לתרגיל הזה"}</p>
       {session.status === "in_progress" && session.kind === "strength" &&
