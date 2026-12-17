@@ -30,6 +30,15 @@ try {
     if (url.origin !== api) return route.abort();
     const answer = json => route.fulfill({ json });
     const name = url.pathname.split("/").at(-1);
+    if (name === "set_workout_action") {
+      const p = route.request().postDataJSON();
+      const item = items.find(i => i.id === p.p_item_id);
+      assert.equal(p.p_item_revision, item.revision++);
+      assert.equal(p.p_session_revision, session.revision++);
+      item.next_workout_action = p.p_action;
+      return answer({ session, item });
+    }
+    if (name === "workout_previous_action") return answer([{ next_workout_action: "increase_weight", set_position: 0, performed_on: "2026-11-29", load_kg: 7.5, reps: 12, kind: "work" }]);
     if (name === "rename_workout_exercise") {
       const p = route.request().postDataJSON();
       const item = items.find(i => i.id === p.p_item_id);
@@ -129,10 +138,23 @@ try {
     assert.equal(await list.count(), 9);
   }
   await list.nth(1).click();
+  await page.getByText(/באימון הזה להעלות משקל/).first().waitFor();
+  const up = btn("↑ להעלות משקל");
+  const down = btn("↓ להוריד משקל ולהוסיף חזרות");
+  await up.click();
+  await page.locator('button[aria-pressed="true"]').filter({ hasText: "להעלות" }).waitFor();
+  await btn("חזרה לרשימת התרגילים").click();
+  await enter();
+  await list.nth(1).filter({ hasText: "באימון הזה להעלות משקל" }).click();
+  assert.equal(await up.getAttribute("aria-pressed"), "true");
+  await down.click();
+  await page.locator('button[aria-pressed="true"]').filter({ hasText: "להוריד" }).waitFor();
+  await down.click();
+  await page.locator('button[aria-pressed="true"]').filter({ hasText: "להוריד" }).waitFor({ state: "hidden" });
   await fill(8);
   await btn("חזרה לרשימת התרגילים").click();
   await list.nth(6).click();
-  await page.locator("legend").waitFor();
+  await page.locator("fieldset:last-of-type legend").waitFor();
   assert.equal(await page.locator("[aria-label^='בחירת סט'] button").count(), 3);
   await btn(/סט 3 · טרם/).click();
   await fill(6);
@@ -142,6 +164,11 @@ try {
   await page.getByText("פרטי ייבוא").click();
   assert.equal(await page.getByText(/ערכי הסטים הועתקו/).isVisible(), true);
   await page.setViewportSize({ width: 375, height: 667 });
+  assert.equal(await page.locator("fieldset input[placeholder]").count(), 0);
+  assert.doesNotMatch(await page.locator("fieldset:last-of-type").innerText(), /מתוכנן|העתק כהצעה/);
+  await btn(/פעם קודמת.*29.*11.*7.5.*12/).click();
+  assert.deepEqual(await page.getByRole("spinbutton").evaluateAll(nodes => nodes.map(n => n.value)), ["7.5","12"]);
+  assert.equal(writes.length, 0);
   await fill(13);
   await btn("שמור סט").scrollIntoViewIfNeeded();
   await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
@@ -159,18 +186,22 @@ try {
   assert.match(await page.locator("body").innerText(), /פשיטות מרפקים בפולי עליון .*סט 1 נשמר/);
   assert.equal(await page.getByText("לא נשמר").count(), 0);
   assert.equal(rows[0].session_exercise_id, items[6].id);
-  assert.match(await page.locator("legend").innerText(), /סט 2/);
+  assert.match(await page.locator("fieldset:last-of-type legend").innerText(), /סט 2/);
+  assert.equal(await btn(/פעם קודמת/).count(), 0);
+  await btn(/כמו הסט הקודם היום.*13/).click();
+  assert.equal(await page.getByRole("spinbutton").last().inputValue(), "13");
+  assert.equal(writes.length, 1);
   await btn("חזרה לרשימת התרגילים").click();
   assert.equal(await list.nth(6).evaluate(el => document.activeElement === el), true);
   assert.equal(await page.getByRole("spinbutton").count(), 0);
   const savedTop = await page.locator(".app-scroll").evaluate(e => e.scrollTop);
   await enter();
-  await list.nth(6).waitFor();
+  await list.nth(6).filter({ hasText: "באימון הזה" }).waitFor();
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   assert.equal(await list.nth(6).evaluate(el => document.activeElement === el), true);
   assert.ok(Math.abs(await page.locator(".app-scroll").evaluate(e => e.scrollTop) - savedTop) <= 2);
   await list.nth(6).click();
-  await btn(/סט 2 · טרם/).click();
+  await btn(/סט 2 · טיוטה/).click();
   for (const [width,height] of [[320,568],[375,667],[390,844],[667,320],[390,844]]) {
     await page.setViewportSize({ width, height });
     const metrics = await page.evaluate(() => {
