@@ -36,5 +36,12 @@ begin
       (case when i not in (3,5) then 'decrease_weight_more_reps' end)
      then raise exception 'reminder lifecycle %',i; end if;
  end loop;
+ insert into public.workout_sets(id,session_exercise_id,position,reps,load_kg) values(gen_random_uuid(),a,1,15,125);
+ t:=gen_random_uuid();
+ perform public.save_workout_template(t,'Other',1,null,jsonb_build_array(
+   jsonb_build_object('exercise_id',x,'target_sets','[{"reps_min":8,"reps_max":10,"load_kg":10}]'::jsonb,'position',0)),0);
+ s:=gen_random_uuid();
+ perform public.start_workout(t,s,current_date,true);
+ if not exists(select from public.workout_previous_action(x,current_date,s) where set_position=1 and reps=15 and load_kg=125) then raise exception 'missing second slot'; end if;
 end $$;
 rollback;

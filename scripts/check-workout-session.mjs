@@ -166,7 +166,14 @@ try {
   await page.setViewportSize({ width: 375, height: 667 });
   assert.equal(await page.locator("fieldset input[placeholder]").count(), 0);
   assert.doesNotMatch(await page.locator("fieldset:last-of-type").innerText(), /מתוכנן|העתק כהצעה/);
+  await page.getByText("פרטי סט").click();
+  await page.getByLabel("סוג סט").selectOption("warmup");
+  await page.getByLabel("הערה לסט").fill("להשאיר");
   await btn(/פעם קודמת.*29.*11.*7.5.*12/).click();
+  assert.equal(await page.getByLabel("סוג סט").inputValue(), "warmup");
+  assert.equal(await page.getByLabel("הערה לסט").inputValue(), "להשאיר");
+  await page.getByLabel("סוג סט").selectOption("work");
+  await page.getByText("פרטי סט").click();
   assert.deepEqual(await page.getByRole("spinbutton").evaluateAll(nodes => nodes.map(n => n.value)), ["7.5","12"]);
   assert.equal(writes.length, 0);
   await fill(13);

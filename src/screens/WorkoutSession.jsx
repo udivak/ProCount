@@ -80,7 +80,7 @@ function SetRow({ item, position, historyError, previous, priorToday, saved, dat
     data.writeLocal(key, { ...draft, ...patch, phase: null, updated: Date.now() });
     setError("");
   };
-  const copy = set => change({ load: set.load_kg ?? "", reps: set.reps, kind: set.kind });
+  const copy = (set, today) => change({ load: set.load_kg ?? "", reps: set.reps, ...(today ? { kind: set.kind } : {}) });
   const save = async () => {
     const parsed = parseSet(draft.load, draft.reps, item.load_mode);
     if (!parsed) { setError("הזן חזרות חיוביות ומשקל תקין."); return; }
@@ -113,8 +113,8 @@ function SetRow({ item, position, historyError, previous, priorToday, saved, dat
     {item.load_mode === "bodyweight" && <div style={{ ...muted, marginTop: 6 }}>משקל גוף · אפשר להשאיר את המשקל ריק</div>}
     {historyError && <div role="alert">טעינת הביצוע הקודם נכשלה</div>}
     {[previous, priorToday].map((set, index) => set && (
-      <button key={index} type="button" style={{ ...quiet, width: "100%", marginTop: 8 }} onClick={() => copy(set)}>
-        {index ? "כמו הסט הקודם היום" : <>פעם קודמת · <bdi dir="ltr">{shortDate(set.performed_on)}</bdi></>}
+      <button key={index} type="button" style={{ ...quiet, width: "100%", marginTop: 8 }} onClick={() => copy(set, index === 1)}>
+        {index ? "כמו הסט הקודם היום" : <>העתקת סט · פעם קודמת · <bdi dir="ltr">{shortDate(set.performed_on)}</bdi></>}
         <span style={{ display: "block", color: "#f4f7f6" }}>
           {set.load_kg == null ? "משקל גוף" : <><bdi>{set.load_kg}</bdi> ק״ג</>} × {set.reps} חזרות
         </span>
