@@ -9,3 +9,7 @@ verify_jwt = true
 # gateway must let the unauthenticated OAuth discovery request through.
 [functions.mcp]
 verify_jwt = false
+
+# Validates the scheduled secret or the user's JWT and device RLS internally.
+[functions.notifications]
+verify_jwt = false
