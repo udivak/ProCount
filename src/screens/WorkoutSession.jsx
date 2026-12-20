@@ -1,3 +1,4 @@
+import { directions, toggleDirection } from "../lib/workout-action.js";
 import { exerciseName, validAlias } from "../lib/workout-reading.js";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { parseSet, finishCounts, workoutFocus, setSlots, nextTarget, sessionLocation, workoutLoadLabel } from "../lib/workout.js";
@@ -47,20 +48,84 @@ function AliasEditor({ item, session, data, busy, run }) {
 const shortDate = date => date.split("-").slice(1).reverse().join("/");
 
 const actions = [
-  ["increase_weight", "↑", "להעלות משקל"],
-  ["decrease_weight_more_reps", "↓", "להוריד משקל ולהוסיף חזרות"],
+  ["weight", 1, "להעלות משקל"], ["reps", 1, "להוסיף חזרות"],
+  ["weight", -1, "להוריד משקל"], ["reps", -1, "להפחית חזרות"],
 ];
+
+function summary(value) {
+  const pair = directions(value);
+  return actions.filter(([axis, dir]) => pair?.[axis] === dir).map(([, , label]) => label).join(" · ");
+}
 
 function Reminder({ result }) {
   const source = result?.data?.[0];
-  const action = actions.find(([value]) => value === source?.next_workout_action);
-  if (!action) return null;
+  if (!source?.next_workout_action) return null;
   return <span style={{ display: "block", color: "#8ff0ce", margin: "6px 0" }}>
-    {action[1]} באימון הזה {action[2]}
+    באימון הזה {summary(source.next_workout_action) || "יש סימון מגרסה חדשה יותר"}
     <span style={{ display: "block", color: "#bfcec8", fontSize: 13 }}>
       סומן באימון הקודם ב־<bdi dir="ltr">{shortDate(source.performed_on)}</bdi>
     </span>
   </span>;
+}
+
+function NextWorkout({ session, item, run, data, busy, blocked }) {
+  const [expanded, setExpanded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const queue = useRef(null);
+  const [pending, setPending] = useState(null);
+  const value = saving ? pending : item.next_workout_action ?? null;
+  const pair = directions(value);
+
+  const choose = async (axis, dir) => {
+    const next = toggleDirection(queue.current ? queue.current.value : value, axis, dir);
+    setPending(next);
+    if (queue.current) {
+      queue.current.value = next;
+      return;
+    }
+    // One revision at a time. A second tap changes the desired pair, even during a write.
+    const desired = queue.current = { value: next };
+    setSaving(true);
+    setFailed(false);
+    const result = await run(async () => {
+      let parent = session, child = item;
+      while ((child.next_workout_action ?? null) !== desired.value) {
+        const write = await data.setWorkoutAction(parent, child, desired.value);
+        if (write.error) return write;
+        child = write.data;
+        parent = { ...parent, revision: parent.revision + 1 };
+      }
+      return { data: child };
+    }, "הסימון עודכן", "עדכון הסימון לא אומת");
+    queue.current = null;
+    setFailed(!result || !!result.error);
+    setSaving(false);
+  };
+  if (!pair) return <p role="alert">יש לעדכן את האפליקציה כדי לערוך את הסימון</p>;
+  return <section aria-label="לאימון הבא" style={{ margin: "8px 0 12px", borderBottom: "1px solid #354039", paddingBottom: 10 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <strong>לאימון הבא</strong>
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+        style={{ ...quiet, fontSize: 13, background: "transparent", border: 0, textDecoration: "underline" }}>
+        {expanded ? "הסתרת אפשרויות" : "אפשרויות הורדה"}
+      </button>
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+      {actions.map(([axis, dir, label]) => {
+        if (dir < 0 && !expanded) return null;
+        const active = pair[axis] === dir;
+        return <button key={label} type="button" disabled={blocked || (busy && !saving)}
+          aria-pressed={active} onClick={() => choose(axis, dir)}
+          style={{ ...(active ? button : quiet), padding: "8px 4px", minHeight: 50 }}>
+          {dir > 0 ? "↑" : "↓"} {label}
+        </button>;
+      })}
+    </div>
+    <div role="status" style={{ color: "#9ef2d2", fontSize: 14, marginTop: 6 }}>
+      {saving ? "שומר…" : failed ? "עדכון הסימון לא אומת" : summary(value)}
+    </div>
+  </section>;
 }
 
 function SetRow({ item, position, historyError, previous, priorToday, saved, data, stored, onSave, onSaved }) {
@@ -294,17 +359,8 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
       <strong ref={heading} tabIndex={-1} style={{ fontSize: 21 }}>{exerciseName(item)}</strong>
       {session.status === "in_progress" && session.kind === "strength" && <>
         <Reminder result={previous[item.id]} />
-        <fieldset disabled={busy || pendingSets > 0} style={{ border: 0, padding: 0, margin: "8px 0", minWidth: 0 }}>
-          <legend style={{ fontSize: 14 }}>לאימון הבא</legend>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1.35fr", gap: 6 }}>
-            {actions.map(([value, arrow, label]) => {
-              const active = item.next_workout_action === value;
-              return <button key={value} aria-pressed={active} style={active ? button : quiet}
-                onClick={() => run(() => data.setWorkoutAction(session, item, active ? null : value),
-                  active ? "הסימון בוטל" : "הסימון נשמר")}>{arrow} {label}</button>;
-            })}
-          </div>
-        </fieldset>
+        <NextWorkout key={item.id} session={session} item={item} data={data} run={run}
+          busy={busy} blocked={pendingSets > 0} />
       </>}
       {position == null && <div>{item.status === "skipped" ? "דולג" : "כל מיקומי היעד תועדו"}</div>}
       <p style={{ fontSize: 14, margin: "6px 0" }}>{exerciseDescription(item) || "עדיין אין הסבר לתרגיל הזה"}</p>

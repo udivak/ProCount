@@ -140,17 +140,24 @@ try {
   await list.nth(1).click();
   await page.getByText(/באימון הזה להעלות משקל/).first().waitFor();
   const up = btn("↑ להעלות משקל");
-  const down = btn("↓ להוריד משקל ולהוסיף חזרות");
+  const down = btn("↓ להוריד משקל");
   await up.click();
   await page.locator('button[aria-pressed="true"]').filter({ hasText: "להעלות" }).waitFor();
   await btn("חזרה לרשימת התרגילים").click();
   await enter();
   await list.nth(1).filter({ hasText: "באימון הזה להעלות משקל" }).click();
   assert.equal(await up.getAttribute("aria-pressed"), "true");
+  await btn("אפשרויות הורדה").click();
+  await btn("↓ להפחית חזרות").click();
+  await page.waitForFunction(() => document.querySelectorAll("button[aria-pressed=true]").length >= 2);
+  await btn("הסתרת אפשרויות").click();
+  await page.getByText("להעלות משקל · להפחית חזרות", { exact: true }).waitFor();
+  await btn("אפשרויות הורדה").click();
   await down.click();
   await page.locator('button[aria-pressed="true"]').filter({ hasText: "להוריד" }).waitFor();
   await down.click();
   await page.locator('button[aria-pressed="true"]').filter({ hasText: "להוריד" }).waitFor({ state: "hidden" });
+  assert.equal(await btn("↓ להפחית חזרות").getAttribute("aria-pressed"), "true");
   await fill(8);
   await btn("חזרה לרשימת התרגילים").click();
   await list.nth(6).click();
@@ -179,6 +186,15 @@ try {
   await fill(13);
   await btn("שמור סט").scrollIntoViewIfNeeded();
   await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
+  await page.getByRole("timer").waitFor();
+  await btn("אפשרויות הורדה").click();
+  await page.evaluate(() => {
+    for (const name of ["להעלות משקל", "להפחית חזרות"])
+      [...document.querySelectorAll("button")].find(b => b.textContent.includes(name)).click();
+  });
+  await page.getByText("להעלות משקל · להפחית חזרות", {exact:true}).waitFor();
+  await page.waitForFunction(() => !document.querySelector("button[data-workout-back]").disabled);
+  assert.equal(items[6].next_workout_action, "increase_weight_fewer_reps");
   await page.getByRole("timer").waitFor();
   const overlaps = await page.evaluate(() => {
     const notice = [...document.querySelectorAll('[role="status"]')].find(n => n.innerText.includes("סט 1 נשמר")).getBoundingClientRect();
@@ -260,7 +276,7 @@ try {
   await list.nth(6).click();
   await btn("בטל דילוג").click();
   await btn("דלג על התרגיל").waitFor();
-  assert.equal(items[6].revision, 4);
+  assert.equal(items[6].revision, 6); // Two progression writes, rename, skip and undo.
   await btn("חזרה לרשימת התרגילים").click();
   await list.nth(3).click();
   await page.clock.setFixedTime(new Date("2026-12-13T12:01:00+02:00"));
