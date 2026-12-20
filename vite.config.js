@@ -4,9 +4,11 @@ import { VitePWA } from "vite-plugin-pwa";
 
 // PWA: installs to the iPhone home screen, app shell cached for instant load.
 export default defineConfig({
+  define: { __PC_BUILD__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA?.slice(0,8) || "local-" + Date.now()) },
   plugins: [
     react(),
     VitePWA({
+      workbox: { importScripts: ["/notifications-sw.js"] },
       registerType: "autoUpdate",
       includeAssets: ["icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png"],
       manifest: {

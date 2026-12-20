@@ -670,6 +670,40 @@ export default function App({ session }) {
     setSettingsOpen(false);
   };
 
+  // Do not navigate away from an active editor or workout when a push is tapped.
+  useEffect(() => {
+    const navigate = target => {
+      if (!["today","water","workouts","breakfast","lunch","dinner"].includes(target)) return;
+      if (settingsOpen || addOpen || chatOpen || screen === "workouts" || editFood || selectedEntry || confirm ||
+          suggested || document.querySelector('[role="dialog"]')) return;
+      goTo(target === "workouts" ? "workouts" : "today");
+      const date = todayLocal();
+      setSelectedDay(date);
+      if (["breakfast","lunch","dinner"].includes(target)) {
+        openAdd();
+        setMealType(target);
+        setAddDate(date);
+      }
+      if (target === "water") requestAnimationFrame(() => {
+        const water = document.querySelector(".water-card");
+        water?.scrollIntoView({block:"center"});
+        water?.querySelector("button")?.focus({preventScroll:true});
+      });
+    };
+    const url = new URL(location.href);
+    if (url.searchParams.has("reminder")) {
+      const target = url.searchParams.get("reminder");
+      url.searchParams.delete("reminder");
+      history.replaceState(history.state, "", url.href);
+      navigate(target);
+    }
+    const click = event => {
+      if (event.data?.type === "procount-reminder") navigate(event.data.target);
+    };
+    navigator.serviceWorker?.addEventListener("message",click);
+    return () => navigator.serviceWorker?.removeEventListener("message",click);
+  });
+
   const changeTrendDomain = domain => {
     if (domain !== trendDomain) pendingTrendRestore.current = null;
     setTrendDomain(domain);
@@ -759,7 +793,7 @@ export default function App({ session }) {
         onRefreshContext={()=>{const fresh=todayLocal();changeChat({today:fresh,oldest:shiftDate(fresh,-34),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,contextFrom:shiftDate(fresh,-34),contextTo:fresh,needsClarification:true,notice:'הקשר התאריך רוענן. בדוק את תאריכי הטיוטה ושלח הודעה לעדכון ההצעה.'});}} />}
 
       {settingsOpen && (
-        <Settings connectorPermissions={data.connectorPermissions} onConnectorPermission={data.saveConnectorPermission} goal={goal} waterGoal={waterGoal} name={data.name} email={data.email} onName={data.setName} onBack={() => setSettingsOpen(false)}
+        <Settings notifications={data.notifications} connectorPermissions={data.connectorPermissions} onConnectorPermission={data.saveConnectorPermission} goal={goal} waterGoal={waterGoal} name={data.name} email={data.email} onName={data.setName} onBack={() => setSettingsOpen(false)}
           onDec={() => data.setGoal(Math.max(80, goal - 5))} onInc={() => data.setGoal(Math.min(260, goal + 5))}
           onWaterDec={() => data.setWaterGoal(Math.max(250, waterGoal - 250))} onWaterInc={() => data.setWaterGoal(Math.min(10000, waterGoal + 250))} onSignOut={data.signOut} />
       )}
