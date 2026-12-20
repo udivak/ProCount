@@ -1,7 +1,7 @@
 // Built PWA, real worker, synthetic account and delivery service. Never contact a Push provider.
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, preview } from "vite";
@@ -15,6 +15,10 @@ process.env.VITE_SUPABASE_ANON_KEY = "fixture-key";
 let browser, server, prefs=[], devices=[], tests=0;
 try {
   await build({ logLevel:"error", build:{outDir:dir} });
+  const workerPath=join(dir,"sw.js");
+  const builtWorker=await readFile(workerPath);
+  // Simulate an earlier installed app without Push, then update in place.
+  await writeFile(workerPath,'self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()))');
   server = await preview({build:{outDir:dir},preview:{host:"127.0.0.1",port:0}});
   const base = "http://127.0.0.1:"+server.httpServer.address().port;
   browser = await chromium.launch({executablePath:process.env.CHROME_EXECUTABLE_PATH});
@@ -58,6 +62,15 @@ try {
   });
   await page.goto(base);
   await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+  await page.evaluate(()=>localStorage.setItem("workout-draft:fixture","keep"));
+  await writeFile(workerPath,builtWorker);
+  await page.evaluate(async()=>{
+    const reg=await navigator.serviceWorker.ready;
+    await reg.update();
+    const next=reg.installing || reg.waiting;
+    if(next && next.state!=="activated") await new Promise(resolve=>next.addEventListener("statechange",()=>{if(next.state==="activated")resolve()}));
+  });
+  assert.equal(await page.evaluate(()=>localStorage.getItem("workout-draft:fixture")),"keep");
   const btn=name=>page.getByRole("button",{name,exact:true});
   await btn("הגדרות").click();
   await btn("התראות").click();
@@ -80,7 +93,7 @@ try {
   await btn("שליחת התראת בדיקה").click();
   await page.getByText(/נשלחה לבדיקה/).waitFor();
   assert.equal(tests,1);
-  const worker=context.serviceWorkers()[0];
+  const worker=context.serviceWorkers().at(-1);
   await worker.evaluate(()=>self.dispatchEvent(new PushEvent("push",{data:JSON.stringify({target:"water",body:"מים",tag:"test"})})));
   await page.waitForFunction(async()=> (await (await navigator.serviceWorker.ready).getNotifications()).some(n=>n.tag==="test"));
   await btn("חזרה").click();
@@ -100,6 +113,13 @@ try {
   assert.equal(await page.getByLabel("שעת סיכום יומי").inputValue(),"22:30");
   await page.setViewportSize({width:320,height:640});
   assert(await page.evaluate(()=>document.querySelector('[role=dialog] .pc-scroll').scrollWidth<=320));
+  await btn("חזרה").click();
+  await page.evaluate(()=>Object.defineProperty(Notification,"permission",{get:()=>"denied"}));
+  await btn("הגדרות").click();
+  await btn("התראות").click();
+  await page.getByText(/ההתראות חסומות/).waitFor();
+  await btn("הפעלת התראות במכשיר").waitFor();
+  assert(await btn("הפעלת התראות במכשיר").isDisabled());
   assert.deepEqual(errors,[]);
   console.log("Notification PWA passed");
 } finally {
