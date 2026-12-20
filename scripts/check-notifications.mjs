@@ -29,6 +29,7 @@ try {
   page.on("pageerror",e=>errors.push(e.message));
   page.setDefaultTimeout(5000);
   await context.addInitScript(({userId})=>{
+    if (location.search.includes("different")) userId=crypto.randomUUID();
     localStorage.setItem("sb-fixture-auth-token",JSON.stringify({access_token:"fixture",refresh_token:"fake",
       expires_at:Math.floor(Date.now()/1000)+3600,user:{id:userId,email:"fixture@example.test"}}));
     let active = localStorage.fixturePush === "yes";
@@ -120,6 +121,13 @@ try {
   await page.getByText(/ההתראות חסומות/).waitFor();
   await btn("הפעלת התראות במכשיר").waitFor();
   assert(await btn("הפעלת התראות במכשיר").isDisabled());
+  await page.goto(base);
+  await btn("הגדרות").click();
+  await btn("התראות").click();
+  await btn("הפעלת התראות במכשיר").click();
+  await btn("כיבוי במכשיר").waitFor();
+  await page.goto(base+"/?different");
+  await page.waitForFunction(()=>localStorage.fixturePush==="no");
   assert.deepEqual(errors,[]);
   console.log("Notification PWA passed");
 } finally {

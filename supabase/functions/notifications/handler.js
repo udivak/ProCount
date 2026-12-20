@@ -9,12 +9,11 @@ const headers = {
 };
 const reply = (status, data = {}) => Response.json(data, { status, headers });
 
-async function transmit(device, api, slot, rule, message) {
-  const id = await api.claim(device, rule, slot);
-  if (!id) return "duplicate";
+async function transmit(device, api, ids, message) {
+  if (!ids.length) return "duplicate";
   const outcome = await deliver(() => api.send(device, message));
   if (outcome === "expired") await api.remove(device);
-  else await api.finish(id, outcome);
+  else await Promise.all(ids.map(id => api.finish(id, outcome)));
   return outcome;
 }
 
@@ -25,9 +24,19 @@ export async function dispatch(device, api, now = () => new Date()) {
   const due = notificationsDue({ ...context, ...slot });
   const current = israelTime(now());
   if (!due.length || slot.date !== current.date || slot.time !== current.time) return "skipped";
-  return transmit(device, api, slot, due.map(n => n.id).sort().join(","), {
-    body: due.map(n=>n.body).join(" · ").slice(0, 650),
-    target: due.length === 1 ? due[0].target : "today",
+  // Claim each rule before composing the message. The eligible subset may change mid-minute.
+  const claimed = [];
+  const ids = [];
+  for (const note of due) {
+    const id = await api.claim(device, note.id, slot);
+    if (id) {
+      claimed.push(note);
+      ids.push(id);
+    }
+  }
+  return transmit(device, api, ids, {
+    body: claimed.map(n=>n.body).join(" · ").slice(0, 650),
+    target: claimed.length === 1 ? claimed[0].target : "today",
     tag: slot.date + "-" + slot.time,
   });
 }
@@ -48,7 +57,8 @@ export async function handle(req, api) {
   if (input?.action !== "test" || typeof input.device !== "string") return reply(400);
   const device = await api.userDevice(auth, input.device);
   if (!device) return reply(403);
-  const outcome = await transmit(device, api, israelTime(new Date()), "test", {
+  const id = await api.claim(device, "test", israelTime(new Date()));
+  const outcome = await transmit(device, api, id ? [id] : [], {
     target:"today", body:"התראת הבדיקה התקבלה בהצלחה", tag:"test",
   });
   return reply(outcome === "accepted" ? 200 : outcome === "duplicate" ? 429 : 502, { outcome });

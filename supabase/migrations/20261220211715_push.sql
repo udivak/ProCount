@@ -1,7 +1,9 @@
 -- Device registrations are private even to read-only OAuth clients.
 create table public.push_preferences (
  user_id uuid primary key default auth.uid() references auth.users on delete cascade,
- settings jsonb not null check(jsonb_typeof(settings)='object' and octet_length(settings::text)<=16384)
+ settings jsonb not null check(jsonb_typeof(settings)='object' and octet_length(settings::text)<=16384),
+ constraint schedule_objects check (jsonb_typeof(settings->'times') is not distinct from 'object'
+   and jsonb_typeof(settings->'training') is not distinct from 'object')
 );
 create table public.push_devices (
  id uuid primary key default gen_random_uuid(),

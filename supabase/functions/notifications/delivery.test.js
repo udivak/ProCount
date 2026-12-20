@@ -43,19 +43,32 @@ Deno.test("test requires signed-in subscription; scheduler requires dedicated se
 Deno.test("parallel ticks combine reminders, recheck settings and skip stale deliveries",async()=>{
   const prefs=defaults(); prefs.times.protein="12:00";
   const now=()=>new Date("2026-12-20T10:00Z");
-  let sent=0, claimed=false, message;
+  let sent=0, message; const claimed=new Set();
   const account={settings:prefs,templates:[],sessions:[],entries:[]};
-  const api={context:async()=>account,claim:async()=>{if(claimed)return null;claimed=true;return "1"},
+  const api={context:async()=>account,claim:async(_,rule)=>{if(claimed.has(rule))return null;claimed.add(rule);return rule},
     send:async (d,m)=>{sent++;message=m;return 201},finish:async()=>{},remove:async()=>{}};
   await Promise.all([dispatch(device,api,now),dispatch(device,api,now)]);
   assertEquals(sent,1);
   assert(message.body.includes("חלבון") && message.body.includes("מים"));
-  claimed=false;
+  claimed.clear();
   prefs.water=false; prefs.protein=false;
   await dispatch(device,api,now);
-  assertEquals(claimed,false);
+  assertEquals(claimed.size,0);
   prefs.water=true;
   let tick=0;
   await dispatch(device,api,()=>tick++===0?now():new Date("2026-12-20T10:02Z"));
   assertEquals(sent,1);
+});
+
+Deno.test("changing eligibility during one minute cannot send the same rule twice",async()=>{
+  const prefs=defaults(); prefs.times.protein="12:00";
+  const now=()=>new Date("2026-12-20T10:00Z");
+  const seen=new Set(),messages=[];
+  const api={context:async()=>({settings:prefs,templates:[],sessions:[],entries:[]}),
+    claim:async(_,rule)=>{if(seen.has(rule))return null;seen.add(rule);return rule},
+    send:async(_,m)=>{messages.push(m);return 201},finish:async()=>{}};
+  await dispatch(device,api,now);
+  prefs.water=false;
+  await dispatch(device,api,now);
+  assertEquals(messages.length,1);
 });

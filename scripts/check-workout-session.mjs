@@ -38,7 +38,16 @@ try {
       item.next_workout_action = p.p_action;
       return answer({ session, item });
     }
-    if (name === "workout_previous_action") return answer([{ next_workout_action: "increase_weight", set_position: 0, performed_on: "2026-11-29", load_kg: 7.5, reps: 12, kind: "work" }]);
+    if (name === "workout_previous_action") {
+      const params = route.request().postDataJSON();
+      if (params.p_before === "2026-11-01") {
+        await new Promise(resolve=>setTimeout(resolve,850));
+        return answer([]);
+      }
+      const extra=params.p_exercise_id===items[8].exercise_id ?
+        [{set_position:1,performed_on:"2026-11-29",load_kg:null,reps:23,kind:"work"}] : [];
+      return answer([...extra,{ next_workout_action: "increase_weight", set_position: 0, performed_on: "2026-11-29", load_kg: 7.5, reps: 12, kind: "work" }]);
+    }
     if (name === "rename_workout_exercise") {
       const p = route.request().postDataJSON();
       const item = items.find(i => i.id === p.p_item_id);
@@ -59,7 +68,9 @@ try {
     }
     if (name === "workout_sessions" && route.request().method() === "PATCH") {
       assert.equal(url.searchParams.get("revision"), "eq." + session.revision);
-      Object.assign(session, route.request().postDataJSON());
+      const patch=route.request().postDataJSON();
+      Object.assign(session, patch);
+      if (patch.performed_on) return answer([session]);
       return route.fulfill({ status: 504, json: {} });
     }
     if (name === "workout_sessions") return answer([session]);
@@ -128,6 +139,20 @@ try {
   await list.first().waitFor();
   assert.equal(await list.count(), 9);
   assert.equal(await page.locator("fieldset").count(), 0);
+  await list.nth(8).click();
+  await btn(/סט 2 · טרם/).click();
+  await btn(/פעם קודמת.*משקל גוף.*23/).click();
+  assert.deepEqual(await page.getByRole("spinbutton").evaluateAll(nodes=>nodes.map(n=>n.value)),["","23"]);
+  await page.getByText("אפשרויות אימון").click();
+  await page.getByLabel("תאריך האימון").fill("2026-11-01");
+  await btn("שמור תאריך").click();
+  await btn("שמור תאריך").waitFor({state:"hidden"});
+  assert.equal(await btn(/פעם קודמת/).count(),0,"cannot copy future sets during history refresh");
+  await page.getByLabel("תאריך האימון").fill("2026-12-13");
+  await btn("שמור תאריך").click();
+  await btn(/פעם קודמת.*23/).waitFor();
+  await btn("חזרה לרשימת התרגילים").click();
+  await page.getByText("אפשרויות אימון").click();
   for (const i of [6,7]) {
     await page.getByText("אפשרויות אימון").click();
     await btn("+ הוסף תרגיל").click();

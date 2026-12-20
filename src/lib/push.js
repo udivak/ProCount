@@ -30,3 +30,18 @@ export async function subscribe(publicKey) {
   }
   return registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
 }
+
+// Browser subscriptions survive sign-out. Never reuse an endpoint across accounts.
+const ownerKey = "procount-push-owner";
+export function setPushOwner(userId) {
+  if (userId) localStorage.setItem(ownerKey,userId);
+  else localStorage.removeItem(ownerKey);
+}
+
+export async function reconcilePushOwner(userId) {
+  if (!("serviceWorker" in navigator)) return;
+  const sub = await currentSubscription();
+  if (userId && localStorage.getItem(ownerKey) === userId) return;
+  setPushOwner(null);
+  if (sub) await sub.unsubscribe();
+}

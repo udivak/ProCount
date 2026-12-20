@@ -1,4 +1,4 @@
-import { currentSubscription, subscribe } from "./lib/push.js";
+import { currentSubscription, subscribe, setPushOwner } from "./lib/push.js";
 import { defaults, isSchedule } from "./lib/notifications.js";
 import { CHAT_ENTRY_FIELDS, sameChatContext, saveChatRows } from "./lib/chat.js";
 import { createRefreshGuard } from "./lib/refresh.js";
@@ -386,6 +386,12 @@ export function useData(session) {
   };
   const enablePush = async (publicKey,settings) => {
     const sub = await subscribe(publicKey);
+    const {data:active} = await supabase.auth.getSession();
+    if (active.session?.user.id !== session.user.id) {
+      await sub.unsubscribe();
+      throw Error("account changed");
+    }
+    setPushOwner(session.user.id);
     await saveNotifications(settings);
     const {endpoint} = sub;
     const {data} = await supabase.from("push_devices").upsert({
@@ -399,6 +405,7 @@ export function useData(session) {
     if (!sub) return;
     const deletion = await supabase.from("push_devices").delete().eq("endpoint",sub.endpoint);
     await sub.unsubscribe();
+    setPushOwner(null);
     if (deletion.error) throw deletion.error;
   };
 

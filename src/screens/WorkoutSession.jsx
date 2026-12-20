@@ -201,7 +201,9 @@ function SetRow({ item, position, historyError, previous, priorToday, saved, dat
 
 export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onFinish, onConfirm, initialExerciseId, backLabel = "חזרה" }) {
   const { session, exercises, sets } = data.detail;
-  const [previous, setPrevious] = useState({});
+  const [history, setHistory] = useState({});
+  const historyKey = JSON.stringify([session.id, session.performed_on, exercises.map(e=>[e.id,e.exercise_id])]);
+  const previous = history.key === historyKey ? history.results : {};
   const locationKey = `workout-location:${data.userId}:${session.id}`;
   const drafts = data.sessionDrafts(session.id);
   const [focus, setFocus] = useState(() => {
@@ -274,9 +276,9 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
       try { return [item.id, await data.loadPrevious(item.exercise_id, session.performed_on, session.id)]; }
       catch (error) { return [item.id, { error }]; }
     }))
-      .then((results) => { if (alive) setPrevious(Object.fromEntries(results)); });
+      .then((results) => { if (alive) setHistory({key:historyKey, results:Object.fromEntries(results)}); });
     return () => { alive = false; };
-  }, [session.id, session.performed_on, exercises]);
+  }, [historyKey]);
   useEffect(() => {
     setNow(Date.now());
     if (restUntil <= Date.now()) return;
