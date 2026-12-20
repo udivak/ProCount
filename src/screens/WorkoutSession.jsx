@@ -285,11 +285,13 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
   }, [restUntil]);
   useEffect(() => {
     if (!notice) return;
-    noticeRef.current?.scrollIntoView({ block: "nearest" });
+    if (notice.rest) heading.current?.scrollIntoView({ block: "start" });
+    else noticeRef.current?.scrollIntoView({ block: "nearest" });
     const timeout = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(timeout);
   }, [notice]);
   const remaining = Math.max(0, Math.ceil((restUntil - now) / 1000));
+  const restTimer = session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {data.writeLocal(timerKey, { started: Date.now(), until: 0 });}}>המשך עכשיו</button></div>;
   const progress = finishCounts(exercises, sets);
   const complete = progress.saved === progress.total && progress.skipped === 0;
   const finish = () => complete && !drafts.length ? onFinish(false) : onConfirm({
@@ -309,7 +311,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
 
     const updatedSets = [...sets.filter(set => set.id !== row.id), row];
     if (!edited) select({ exerciseId: item.id, position: nextTarget(item, updatedSets, row.position) });
-    setNotice({ text });
+    setNotice({ text, rest: !edited && item.rest_seconds > 0 && session.status === "in_progress" });
   };
   const exerciseAdded = (item) => {
     setAddingExercise(false);
@@ -336,7 +338,7 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
       {session.kind === "strength" && session.status === "in_progress" &&
         <button style={{ ...quiet, display: "block", marginTop: 12 }} disabled={busy || pendingSets > 0} onClick={() => setAddingExercise(true)}>+ הוסף תרגיל</button>}
       </details>
-      {session.status === "in_progress" && remaining > 0 && <div role="timer" style={{ color: "#39e6b2", marginTop: 10 }}>מנוחה: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} <button style={quiet} onClick={() => {data.writeLocal(timerKey, { started: Date.now(), until: 0 });}}>המשך עכשיו</button></div>}
+      {listOpen && restTimer}
     </div>
     {addingExercise && <AddWorkoutExercise sessionId={session.id} sessionExercises={exercises} catalog={data.exercises}
       onChoose={exercise => { setAddingExercise(false); chooseExercise(exercise); }} onAdd={data.addSessionExercise} onAdded={exerciseAdded} onClose={() => setAddingExercise(false)} />}
@@ -357,11 +359,15 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
     </div>}
     {item && <section style={{ ...card, overflowWrap: "anywhere" }}>
       <strong ref={heading} tabIndex={-1} style={{ fontSize: 21 }}>{exerciseName(item)}</strong>
+      {restTimer}
       {session.status === "in_progress" && session.kind === "strength" && <>
         <Reminder result={previous[item.id]} />
         <NextWorkout key={item.id} session={session} item={item} data={data} run={run}
           busy={busy} blocked={pendingSets > 0} />
       </>}
+      <div ref={noticeRef} role="status" aria-atomic="true" style={{ color: "#9ef2d2", fontWeight: 800 }}>
+        {notice && <div style={{ marginTop: 10 }}>{notice.text}</div>}
+      </div>
       {position == null && <div>{item.status === "skipped" ? "דולג" : "כל מיקומי היעד תועדו"}</div>}
       <p style={{ fontSize: 14, margin: "6px 0" }}>{exerciseDescription(item) || "עדיין אין הסבר לתרגיל הזה"}</p>
       {session.status === "in_progress" && session.kind === "strength" &&
@@ -378,9 +384,6 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
           סט {slot.position + 1} · {slot.label}{slot.extra && " · נוסף"}
           {slot.row && <span style={{ display: "block" }}>{slot.row.reps} חזרות · {workoutLoadLabel(slot.row.load_kg, item.load_mode)}{slot.row.load_kg != null && " ק״ג"}</span>}
         </button>)}
-      </div>
-      <div ref={noticeRef} role="status" aria-atomic="true" style={{ color: "#9ef2d2", fontWeight: 800 }}>
-        {notice && <div style={{ marginTop: 10 }}>{notice.text}</div>}
       </div>
       {session.status !== "cancelled" && position != null && item.status !== "skipped" && <SetRow key={`${item.id}-${position}-${saved?.revision || 0}`} item={item} position={position} historyError={previous[item.id]?.error}
         priorToday={currentSets.filter(set => set.position !== position).sort((a, b) => (a.created_at || "").localeCompare(b.created_at || "") || a.position - b.position).at(-1)} previous={(previous[item.id]?.data || []).find(set => set.set_position === position)} saved={saved} data={data} stored={drafts.find(d => d.exerciseId === item.id && d.position === position)} onSave={saveSet} onSaved={setSaved} />}

@@ -187,6 +187,14 @@ try {
   await btn("שמור סט").scrollIntoViewIfNeeded();
   await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
   await page.getByRole("timer").waitFor();
+  await page.waitForFunction(()=>document.body.innerText.includes("סט 1 נשמר"));
+  const visibleAtRest = locator => locator.evaluate(el=>{
+    const box = el.getBoundingClientRect();
+    const bounds = el.closest(".app-scroll").getBoundingClientRect();
+    return box.top >= bounds.top && box.bottom <= bounds.bottom;
+  });
+  assert(await visibleAtRest(up), "progression buttons should be visible after saving");
+  assert(await visibleAtRest(page.getByRole("timer")), "rest timer should be visible with controls");
   await btn("אפשרויות הורדה").click();
   await page.evaluate(() => {
     for (const name of ["להעלות משקל", "להפחית חזרות"])
@@ -195,6 +203,10 @@ try {
   await page.getByText("להעלות משקל · להפחית חזרות", {exact:true}).waitFor();
   await page.waitForFunction(() => !document.querySelector("button[data-workout-back]").disabled);
   assert.equal(items[6].next_workout_action, "increase_weight_fewer_reps");
+  if (process.env.WORKOUT_PREVIEW) {
+    await up.evaluate(el=>el.closest("section").parentElement.scrollIntoView());
+    await page.screenshot({path:process.env.WORKOUT_PREVIEW});
+  }
   await page.getByRole("timer").waitFor();
   const overlaps = await page.evaluate(() => {
     const notice = [...document.querySelectorAll('[role="status"]')].find(n => n.innerText.includes("סט 1 נשמר")).getBoundingClientRect();
