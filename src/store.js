@@ -1,3 +1,5 @@
+import { currentSubscription, subscribe, setPushOwner } from "./lib/push.js";
+import { defaults, isSchedule } from "./lib/notifications.js";
 import { CHAT_ENTRY_FIELDS, sameChatContext, saveChatRows } from "./lib/chat.js";
 import { createRefreshGuard } from "./lib/refresh.js";
 import { readAll } from "./lib/pagination.js";
@@ -356,7 +358,60 @@ export function useData(session) {
     return res.ok ? {data:result} : {error:result.error || "ai_unavailable"};
   }, [session]);
 
-  const signOut = useCallback(() => {
+  const pushCall = async (action,device) => {
+    const {data,error} = await supabase.functions.invoke("notifications",{body:{action,device}});
+    if (error) throw error;
+    return data;
+  };
+  const loadNotifications = async () => {
+    const [prefs,templates,devices,sub,config] = await Promise.all([
+      supabase.from("push_preferences").select("settings").maybeSingle(),
+      supabase.from("workout_templates").select("id,name").is("archived_at",null).order("position"),
+      supabase.from("push_devices").select("id,endpoint"),
+      currentSubscription().catch(()=>null),
+      pushCall("config").catch(()=>null),
+    ]);
+    if (prefs.error || templates.error || devices.error) throw Error("read");
+    const settings = prefs.data?.settings ?? defaults();
+    if (!isSchedule(settings)) throw Error("settings");
+    const training = Object.fromEntries(Object.entries(settings.training).filter(([id])=>templates.data.some(t=>t.id===id)));
+    return { settings:{ ...settings, training }, templates:templates.data, publicKey:config?.publicKey,
+      device:devices.data.find(d=>d.endpoint===sub?.endpoint)?.id };
+  };
+  const saveNotifications = async settings => {
+    if (!isSchedule(settings)) throw Error("settings");
+    const result = await supabase.from("push_preferences").upsert({user_id:session.user.id,settings})
+      .select("settings");
+    if (!result.data?.[0]) throw Error("save");
+  };
+  const enablePush = async (publicKey,settings) => {
+    const sub = await subscribe(publicKey);
+    const {data:active} = await supabase.auth.getSession();
+    if (active.session?.user.id !== session.user.id) {
+      await sub.unsubscribe();
+      throw Error("account changed");
+    }
+    setPushOwner(session.user.id);
+    await saveNotifications(settings);
+    const {endpoint} = sub;
+    const {data} = await supabase.from("push_devices").upsert({
+      user_id:session.user.id,endpoint,keys:sub.toJSON().keys,
+    },{onConflict:"endpoint"}).select("id");
+    if (!data?.[0]) throw Error("register");
+    return data[0].id;
+  };
+  const disablePush = async () => {
+    const sub = await currentSubscription();
+    if (!sub) return;
+    const deletion = await supabase.from("push_devices").delete().eq("endpoint",sub.endpoint);
+    await sub.unsubscribe();
+    setPushOwner(null);
+    if (deletion.error) throw deletion.error;
+  };
+
+
+  const signOut = useCallback(async () => {
+    try { await disablePush(); } catch { /* sign-out must remain available offline */ }
     try {
       for (const key of Object.keys(localStorage)) {
         if (key.startsWith(`workout-draft:${session.user.id}:`)) localStorage.removeItem(key);
@@ -366,6 +421,8 @@ export function useData(session) {
   }, [session.user.id]);
 
   return {
+    notifications: { load:loadNotifications, save:saveNotifications, enable:enablePush, disable:disablePush,
+      test:device=>pushCall("test", device) },
     connectorPermissions, loadConnectorPermissions, saveConnectorPermission, loading, loadError, reloadJournal, entries, foods, goal, proteinGoal, waterGoal, name, today, email: session.user.email,
     ...Object.fromEntries(Object.entries({ addQuick, addWater, addManual, addAi, addChatEntries, inspectChatRows, deleteEntry, updateEntryMeal, editFoodEntry, setGoal }).map(([key, operation]) =>
       [key, (...args) => refreshGuard.current.mutate(() => operation(...args))])),

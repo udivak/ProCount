@@ -38,7 +38,16 @@ try {
       item.next_workout_action = p.p_action;
       return answer({ session, item });
     }
-    if (name === "workout_previous_action") return answer([{ next_workout_action: "increase_weight", set_position: 0, performed_on: "2026-11-29", load_kg: 7.5, reps: 12, kind: "work" }]);
+    if (name === "workout_previous_action") {
+      const params = route.request().postDataJSON();
+      if (params.p_before === "2026-11-01") {
+        await new Promise(resolve=>setTimeout(resolve,850));
+        return answer([]);
+      }
+      const extra=params.p_exercise_id===items[8].exercise_id ?
+        [{set_position:1,performed_on:"2026-11-29",load_kg:null,reps:23,kind:"work"}] : [];
+      return answer([...extra,{ next_workout_action: "increase_weight", set_position: 0, performed_on: "2026-11-29", load_kg: 7.5, reps: 12, kind: "work" }]);
+    }
     if (name === "rename_workout_exercise") {
       const p = route.request().postDataJSON();
       const item = items.find(i => i.id === p.p_item_id);
@@ -59,7 +68,9 @@ try {
     }
     if (name === "workout_sessions" && route.request().method() === "PATCH") {
       assert.equal(url.searchParams.get("revision"), "eq." + session.revision);
-      Object.assign(session, route.request().postDataJSON());
+      const patch=route.request().postDataJSON();
+      Object.assign(session, patch);
+      if (patch.performed_on) return answer([session]);
       return route.fulfill({ status: 504, json: {} });
     }
     if (name === "workout_sessions") return answer([session]);
@@ -128,6 +139,20 @@ try {
   await list.first().waitFor();
   assert.equal(await list.count(), 9);
   assert.equal(await page.locator("fieldset").count(), 0);
+  await list.nth(8).click();
+  await btn(/סט 2 · טרם/).click();
+  await btn(/פעם קודמת.*משקל גוף.*23/).click();
+  assert.deepEqual(await page.getByRole("spinbutton").evaluateAll(nodes=>nodes.map(n=>n.value)),["","23"]);
+  await page.getByText("אפשרויות אימון").click();
+  await page.getByLabel("תאריך האימון").fill("2026-11-01");
+  await btn("שמור תאריך").click();
+  await btn("שמור תאריך").waitFor({state:"hidden"});
+  assert.equal(await btn(/פעם קודמת/).count(),0,"cannot copy future sets during history refresh");
+  await page.getByLabel("תאריך האימון").fill("2026-12-13");
+  await btn("שמור תאריך").click();
+  await btn(/פעם קודמת.*23/).waitFor();
+  await btn("חזרה לרשימת התרגילים").click();
+  await page.getByText("אפשרויות אימון").click();
   for (const i of [6,7]) {
     await page.getByText("אפשרויות אימון").click();
     await btn("+ הוסף תרגיל").click();
@@ -140,17 +165,24 @@ try {
   await list.nth(1).click();
   await page.getByText(/באימון הזה להעלות משקל/).first().waitFor();
   const up = btn("↑ להעלות משקל");
-  const down = btn("↓ להוריד משקל ולהוסיף חזרות");
+  const down = btn("↓ להוריד משקל");
   await up.click();
   await page.locator('button[aria-pressed="true"]').filter({ hasText: "להעלות" }).waitFor();
   await btn("חזרה לרשימת התרגילים").click();
   await enter();
   await list.nth(1).filter({ hasText: "באימון הזה להעלות משקל" }).click();
   assert.equal(await up.getAttribute("aria-pressed"), "true");
+  await btn("אפשרויות הורדה").click();
+  await btn("↓ להפחית חזרות").click();
+  await page.waitForFunction(() => document.querySelectorAll("button[aria-pressed=true]").length >= 2);
+  await btn("הסתרת אפשרויות").click();
+  await page.getByText("להעלות משקל · להפחית חזרות", { exact: true }).waitFor();
+  await btn("אפשרויות הורדה").click();
   await down.click();
   await page.locator('button[aria-pressed="true"]').filter({ hasText: "להוריד" }).waitFor();
   await down.click();
   await page.locator('button[aria-pressed="true"]').filter({ hasText: "להוריד" }).waitFor({ state: "hidden" });
+  assert.equal(await btn("↓ להפחית חזרות").getAttribute("aria-pressed"), "true");
   await fill(8);
   await btn("חזרה לרשימת התרגילים").click();
   await list.nth(6).click();
@@ -166,12 +198,40 @@ try {
   await page.setViewportSize({ width: 375, height: 667 });
   assert.equal(await page.locator("fieldset input[placeholder]").count(), 0);
   assert.doesNotMatch(await page.locator("fieldset:last-of-type").innerText(), /מתוכנן|העתק כהצעה/);
+  await page.getByText("פרטי סט").click();
+  await page.getByLabel("סוג סט").selectOption("warmup");
+  await page.getByLabel("הערה לסט").fill("להשאיר");
   await btn(/פעם קודמת.*29.*11.*7.5.*12/).click();
+  assert.equal(await page.getByLabel("סוג סט").inputValue(), "warmup");
+  assert.equal(await page.getByLabel("הערה לסט").inputValue(), "להשאיר");
+  await page.getByLabel("סוג סט").selectOption("work");
+  await page.getByText("פרטי סט").click();
   assert.deepEqual(await page.getByRole("spinbutton").evaluateAll(nodes => nodes.map(n => n.value)), ["7.5","12"]);
   assert.equal(writes.length, 0);
   await fill(13);
   await btn("שמור סט").scrollIntoViewIfNeeded();
   await btn("שמור סט").evaluate(b => { b.click(); b.click(); });
+  await page.getByRole("timer").waitFor();
+  await page.waitForFunction(()=>document.body.innerText.includes("סט 1 נשמר"));
+  const visibleAtRest = locator => locator.evaluate(el=>{
+    const box = el.getBoundingClientRect();
+    const bounds = el.closest(".app-scroll").getBoundingClientRect();
+    return box.top >= bounds.top && box.bottom <= bounds.bottom;
+  });
+  assert(await visibleAtRest(up), "progression buttons should be visible after saving");
+  assert(await visibleAtRest(page.getByRole("timer")), "rest timer should be visible with controls");
+  await btn("אפשרויות הורדה").click();
+  await page.evaluate(() => {
+    for (const name of ["להעלות משקל", "להפחית חזרות"])
+      [...document.querySelectorAll("button")].find(b => b.textContent.includes(name)).click();
+  });
+  await page.getByText("להעלות משקל · להפחית חזרות", {exact:true}).waitFor();
+  await page.waitForFunction(() => !document.querySelector("button[data-workout-back]").disabled);
+  assert.equal(items[6].next_workout_action, "increase_weight_fewer_reps");
+  if (process.env.WORKOUT_PREVIEW) {
+    await up.evaluate(el=>el.closest("section").parentElement.scrollIntoView());
+    await page.screenshot({path:process.env.WORKOUT_PREVIEW});
+  }
   await page.getByRole("timer").waitFor();
   const overlaps = await page.evaluate(() => {
     const notice = [...document.querySelectorAll('[role="status"]')].find(n => n.innerText.includes("סט 1 נשמר")).getBoundingClientRect();
@@ -253,7 +313,7 @@ try {
   await list.nth(6).click();
   await btn("בטל דילוג").click();
   await btn("דלג על התרגיל").waitFor();
-  assert.equal(items[6].revision, 4);
+  assert.equal(items[6].revision, 6); // Two progression writes, rename, skip and undo.
   await btn("חזרה לרשימת התרגילים").click();
   await list.nth(3).click();
   await page.clock.setFixedTime(new Date("2026-12-13T12:01:00+02:00"));

@@ -1,8 +1,9 @@
+import NotificationSettings from "./NotificationSettings.jsx";
 import PermissionChoices from "../PermissionChoices.jsx";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft } from "../lib/icons.jsx";
 
-export default function Settings({ goal, waterGoal, name, email, onBack, onName, onDec, onInc, onWaterDec, onWaterInc, onSignOut, connectorPermissions, onConnectorPermission }) {
+export default function Settings({ notifications, goal, waterGoal, name, email, onBack, onName, onDec, onInc, onWaterDec, onWaterInc, onSignOut, connectorPermissions, onConnectorPermission }) {
   const [nameInput, setNameInput] = useState(name || "");
   const [connectorError, setConnectorError] = useState("");
   const [connectorBusy, setConnectorBusy] = useState(false);
@@ -34,6 +35,7 @@ export default function Settings({ goal, waterGoal, name, email, onBack, onName,
           <SettingStepper label="מים" value={formatLiters(waterGoal)} unit="ליטר" color="#60a5fa" onDec={onWaterDec} onInc={onWaterInc} decLabel="הפחת יעד מים" incLabel="הגדל יעד מים" />
         </section>
 
+        <NotificationSettings api={notifications} />
         <SectionTitle>פרופיל</SectionTitle>
         <section style={groupStyle}>
           <label style={rowStyle}><span style={rowLabel}>שם</span><input value={nameInput} onChange={(event) => setNameInput(event.target.value)} onBlur={() => onName(nameInput.trim())} placeholder="השם שלך" maxLength={24} aria-label="שם" style={{ minWidth: 0, width: "60%", minHeight: 44, background: "none", border: "none", textAlign: "left", color: "#f4f7f6", fontSize: 15, fontFamily: "inherit", outline: "none" }} /></label>
@@ -62,7 +64,7 @@ export default function Settings({ goal, waterGoal, name, email, onBack, onName,
         <SectionTitle>חשבון</SectionTitle>
         <section style={groupStyle}><button onClick={onSignOut} style={{ width: "100%", minHeight: 58, textAlign: "right", background: "transparent", border: "none", padding: "0 18px", fontSize: 16, fontWeight: 800, color: "#fb5d67", cursor: "pointer", fontFamily: "inherit" }}>התנתקות</button></section>
 
-        <div style={{ textAlign: "center", marginTop: 34, fontSize: 12, color: "#59635f" }}>ProCount · גרסה 1.0</div>
+        <div style={{ textAlign: "center", marginTop: 34, fontSize: 12, color: "#59635f" }}>ProCount · גרסה <bdi>{__PC_BUILD__}</bdi></div>
       </div>
     </div>
   );

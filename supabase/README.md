@@ -1,7 +1,6 @@
 # ProCount — Backend (Supabase)
 
-Postgres schema + RLS and one edge function. No server to run; the PWA talks to
-Supabase directly (data) and to the edge function (photo or food text → AI estimate).
+The PWA uses Postgres with RLS and Edge Functions for nutrition, MCP and scheduled Web Push.
 
 ## Layout
 
@@ -13,6 +12,7 @@ supabase/
     index.ts                          authed OpenAI Responses proxy, soft daily cap
     validate.ts                       parse/validate the AI estimate
     validate.test.ts                  self-check (design §9)
+  functions/notifications/             device tests and scheduled Web Push
   functions/mcp/
     index.ts                          MCP server with opt-in logging (OAuth via Supabase Auth)
     shape.js                          pure output shaping, imports src/lib
@@ -316,3 +316,22 @@ without changing Vite dependencies. Deploy backend first with `--use-api` (share
 JS imports), then frontend, only after release approval; never `supabase config push`.
 No migration or auth change. Rollback frontend first; existing confirmed rows
 remain ordinary entries. The model migration has its own rollback commit.
+
+## Exercise directions and Web Push rollout
+
+Use project `ghttttnwebaozbadlonp`. Compare the remote migration list with the checkout before applying changes. Older December 13 timestamps differ across environments. Apply only missing, reviewed migrations in order. Never run `supabase config push`.
+
+1. Apply the operator-only leg repair migration if missing. It does not change training data. The December 20 correction was already applied on the production project. Do not rerun it during deployment. The private backup includes the original and repaired state. `maintenance/restore_leg.sql` refuses a restore after later edits and requires explicit operator approval.
+2. Apply the workout directions, push and scheduler migrations before serving the new app. Existing action codes remain valid. New combinations require the updated client. The scheduler migration installs prerequisites without scheduling a job.
+3. Generate a dedicated VAPID key pair once with web-push. Set Edge Function secrets `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (a monitored mailto or HTTPS contact) and `PUSH_CRON_SECRET` (at least 32 random bytes). Use the secret manager. Never put private values in Vite variables, the repo, CLI arguments or logs. In Supabase Vault set `procount_push_token` to the same dedicated scheduler secret and `procount_push_origin` to the project's HTTPS origin with no trailing slash. Never use the service role key as the scheduler token.
+4. Run `supabase functions deploy notifications --project-ref ghttttnwebaozbadlonp --use-api --no-verify-jwt`. The function handles authentication internally. The config operation returns only the public key. A test requires the user's verified JWT and an owned first-party device. The scheduler accepts only the dedicated Vault secret. Verify rejected calls and monitor errors without logging subscriptions or message bodies.
+5. Release the PWA over HTTPS. Compare the Settings build identifier to the deployed build. Avoid a forced reload with pending edits. On iOS 16.4 or later open from the Home Screen. Use הגדרות → התראות → הפעלת התראות במכשיר, grant permission and send a test. Verify a real notification on the locked phone and its navigation. An accepted HTTP response alone does not prove delivery.
+6. Only after the device check, run `maintenance/enable_push.sql` as the database operator. Confirm one job named `procount-push`. Check a due reminder and a suppressed reminder with the app closed. Check `cron.job_run_details`, HTTP outcomes and private delivery outcomes separately. A claimed or unknown result must not be replayed blindly. Times are based on Asia/Jerusalem. Disabling a device removes its subscription and delivery records. Rotating VAPID keys requires device registration again.
+
+### Verification and rollback
+
+Run `npm test`, `npm run build`, `deno check --node-modules-dir=none supabase/functions/notifications/index.ts` and `deno test --node-modules-dir=none --allow-env supabase/functions/notifications/`. Use a disposable migrated Supabase database for `tests/leg_press_repair.sql`, `tests/workout_action.sql`, `tests/push.sql` and `tests/push_scheduler.sql` before activation. The OAuth regression test `tests/connector_write.sql` needs an OAuth client and a template. The unrelated historical `press_split.sql` requires its own pre-repair snapshot.
+
+Use Playwright with a full Chromium browser for `node scripts/check-notifications.mjs` and `node scripts/check-workout-session.mjs`. Set `PLAYWRIGHT_MODULE_PATH` and `CHROME_EXECUTABLE_PATH` if needed. The PWA test runs with synthetic credentials, browser Push events and a simulated provider. It verifies activation over an older worker, permission denial, device test and removal, and reminder navigation.
+
+To stop delivery run `maintenance/disable_push.sql` first. Check the job is absent and account for requests already in flight. Restore the last compatible Edge Function and UI. Preserve the preferences and expanded action constraint. Older clients can overwrite combined actions, so do not roll back to a writer that cannot read them. The leg correction is independent of the deployment.
