@@ -170,7 +170,7 @@ try {
   await page.locator('button[aria-pressed="true"]').filter({ hasText: "להעלות" }).waitFor();
   await btn("חזרה לרשימת התרגילים").click();
   await enter();
-  await list.nth(1).filter({ hasText: "באימון הזה להעלות משקל" }).click();
+  await list.nth(1).filter({ hasText: "להעלות משקל" }).click();
   assert.equal(await up.getAttribute("aria-pressed"), "true");
   await btn("אפשרויות הורדה").click();
   await btn("↓ להפחית חזרות").click();
@@ -256,7 +256,7 @@ try {
   assert.equal(await page.getByRole("spinbutton").count(), 0);
   const savedTop = await page.locator(".app-scroll").evaluate(e => e.scrollTop);
   await enter();
-  await list.nth(6).filter({ hasText: "באימון הזה" }).waitFor();
+  await list.nth(6).filter({ hasText: "להעלות משקל" }).waitFor();
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   assert.equal(await list.nth(6).evaluate(el => document.activeElement === el), true);
   assert.ok(Math.abs(await page.locator(".app-scroll").evaluate(e => e.scrollTop) - savedTop) <= 2);

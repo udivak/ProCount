@@ -52,9 +52,55 @@ const actions = [
   ["weight", -1, "להוריד משקל"], ["reps", -1, "להפחית חזרות"],
 ];
 
+function selectedActions(pair) {
+  return actions.filter(([axis, dir]) => pair?.[axis] === dir);
+}
+
 function summary(value) {
-  const pair = directions(value);
-  return actions.filter(([axis, dir]) => pair?.[axis] === dir).map(([, , label]) => label).join(" · ");
+  return selectedActions(directions(value)).map(([, , label]) => label).join(" · ");
+}
+
+const reminderColors = {
+  weight: { ink: "#ffce70", background: "#2a2113", borderColor: "#926f36" },
+  reps: { ink: "#c9b3ff", background: "#241d35", borderColor: "#8264b2" },
+  both: { background: "linear-gradient(155deg, #262119, #242126, #231e32)", borderColor: "#817586" },
+};
+
+function ExerciseRow({ exercise, index, counts, dirty, action, onOpen }) {
+  const pair = directions(action);
+  const reminders = selectedActions(pair).map(([axis, dir, label]) => ({ axis, dir, label, color: reminderColors[axis] }));
+  const colors = reminders.length === 2 ? reminderColors.both : reminders[0]?.color;
+  const stripe = reminders.length === 2
+    ? `linear-gradient(${reminderColors.weight.ink} 50%, ${reminderColors.reps.ink} 50%)`
+    : colors?.ink;
+  const mutedColor = colors ? "#e0dfdf" : "#a0b9b0";
+
+  return <button data-workout-focus={`active-${exercise.id}`} onClick={onOpen}
+    style={{ ...quiet, position: "relative", overflow: "hidden", display: "grid",
+      gridTemplateColumns: "2ch minmax(0, 1fr) auto", alignItems: "center", gap: 8,
+      width: "100%", marginBottom: 7, padding: "10px 12px", minHeight: 56, textAlign: "start",
+      fontSize: 15, lineHeight: 1.36, overflowWrap: "anywhere",
+      ...(colors && { background: colors.background, borderColor: colors.borderColor, color: "#fafafa" }) }}>
+    {stripe && <span aria-hidden="true" style={{ position: "absolute", insetBlock: 0, insetInlineStart: 0, width: 4, background: stripe }} />}
+    <span style={{ fontSize: 14, fontWeight: 650, color: mutedColor }}>{index + 1}</span>
+    <span>
+      {exerciseName(exercise)}
+      {exercise.status === "skipped" ? ` · דולג (${counts.skipped})` : !counts.remaining && " · הושלם"}
+      {dirty.some(d => d.attempt) && " · ממתין לאימות"}
+      {dirty.some(d => d.temporary) ? " · טיוטה זמנית בלבד" : dirty.some(d => !d.attempt) && " · טיוטה"}
+      {action && !pair && <span style={{ display: "block" }}>יש סימון מגרסה חדשה יותר</span>}
+      {colors && <span style={{ display: "flex", flexWrap: "wrap", gap: "3px 13px", marginTop: 6, fontSize: 16 }}>
+        {reminders.map(({ axis, dir, label, color }) =>
+          <span key={axis} style={{ color: color.ink, order: axis === "weight" ? 0 : 1 }}>
+            {dir > 0 ? "↑" : "↓"} {label}
+          </span>)}
+      </span>}
+    </span>
+    <span style={{ textAlign: "center", color: "#d2e5de", lineHeight: 1.2 }}>
+      <bdi dir="ltr">{counts.saved}/{counts.total}</bdi>
+      <span style={{ display: "block", color: mutedColor, fontSize: 11, fontWeight: 550 }}>סטים</span>
+    </span>
+  </button>;
 }
 
 function Reminder({ result }) {
@@ -349,14 +395,9 @@ export default function WorkoutSession({ scrollRef, data, busy, run, onBack, onF
       {exercises.map((exercise,index) => {
         const counts = finishCounts([exercise], sets);
         const dirty = drafts.filter(d => d.exerciseId === exercise.id);
-        return <button key={exercise.id} data-workout-focus={`active-${exercise.id}`}
-          style={{ ...quiet, width: "100%", marginBottom: 6, overflowWrap: "anywhere" }} onClick={() => chooseExercise(exercise)}>
-          {index + 1}. {exerciseName(exercise)} · {counts.saved}/{counts.total} תועדו
-          {exercise.status === "skipped" ? ` · דולג (${counts.skipped})` : !counts.remaining && " · הושלם"}
-          {session.status === "in_progress" && <Reminder result={previous[exercise.id]} />}
-          {dirty.some(d => d.attempt) && " · ממתין לאימות"}
-          {dirty.some(d => d.temporary) ? " · טיוטה זמנית בלבד" : dirty.some(d => !d.attempt) && " · טיוטה"}
-        </button>;
+        return <ExerciseRow key={exercise.id} exercise={exercise} index={index} counts={counts} dirty={dirty}
+          action={session.status === "in_progress" ? previous[exercise.id]?.data?.[0]?.next_workout_action : null}
+          onOpen={() => chooseExercise(exercise)} />;
       })}
     </div>}
     {item && <section style={{ ...card, overflowWrap: "anywhere" }}>
