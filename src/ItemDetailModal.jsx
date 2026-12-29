@@ -98,9 +98,9 @@ export default function ItemDetailModal({ entry, busy = false, onClose, onDelete
               <button type="button" disabled={isBusy} onClick={() => setDraft(null)} style={control}>ביטול</button>
             </form>
           ) : <>
-          <section style={{ overflow: "hidden", border: "1px solid #2b342f", borderRadius: 20, background: "#111512" }}>
+          <section style={{ flex: "none", overflow: "hidden", border: "1px solid #2b342f", borderRadius: 20, background: "#111512" }}>
             <div style={{ minHeight: 68, padding: "14px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, borderBottom: "1px solid #2b342f" }}>
-              <div style={{ fontSize: 20, fontWeight: 900, color: "#f4f7f6", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.name}</div>
+              <div style={{ fontSize: 20, fontWeight: 900, color: "#f4f7f6", minWidth: 0, overflowWrap: "anywhere" }}>{entry.name}</div>
               <div style={{ padding: "7px 10px", borderRadius: 9, background: entry.iconBg, color: entry.iconColor, fontSize: 11, fontWeight: 800, flex: "none" }}>{entry.tag}</div>
             </div>
             {rows.map((r) => (
